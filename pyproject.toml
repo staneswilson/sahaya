@@ -1,0 +1,35 @@
+[project]
+name = "sahaya"
+version = "0.1.0"
+description = "Voice-first, citation-only disaster assistant for Malayalam and English"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=8.2",
+    "ruff>=0.6",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]  # Malayalam text trips the ambiguous-char rules
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["api/tests", "mcp_servers/tests"]
