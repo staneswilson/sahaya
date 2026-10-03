@@ -3,10 +3,10 @@ services:
     image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: sahaya
-      POSTGRES_PASSWORD: sahaya
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sahaya-local-only}
       POSTGRES_DB: sahaya
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -23,7 +23,7 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: postgresql://sahaya:sahaya@db:5432/sahaya
+      DATABASE_URL: postgresql://sahaya:${POSTGRES_PASSWORD:-sahaya-local-only}@db:5432/sahaya
     ports:
       - "8000:8000"
     depends_on:
