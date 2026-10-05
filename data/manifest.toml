@@ -1,0 +1,118 @@
+# Official documents to ingest. One [[document]] per file.
+#
+# Rules (see docs/sources.md and docs/safety.md):
+#   - Only public documents from KSDMA, IMD, NDMA or CWC whose terms allow reuse.
+#   - Paste the exact URL of the PDF or page you opened in a browser. Entries
+#     with an empty url are skipped by the downloader; you can also drop a file
+#     named <id>.pdf / <id>.html into data/raw/ by hand.
+#   - lang is the language of the document text: "en" or "ml".
+#   - published_date is the date printed on the document (YYYY-MM-DD), if any.
+#
+# The entries below are the documents the plan calls for. Fill in each url
+# after checking it on the publisher's site, and add more until you have 20-40.
+
+[[document]]
+id = "ndma-guidelines-floods"
+title = "National Disaster Management Guidelines: Management of Floods"
+publisher = "NDMA"
+lang = "en"
+url = ""
+hazards = ["flood"]
+
+[[document]]
+id = "ndma-guidelines-urban-floods"
+title = "National Disaster Management Guidelines: Management of Urban Flooding"
+publisher = "NDMA"
+lang = "en"
+url = ""
+hazards = ["flood"]
+
+[[document]]
+id = "ndma-guidelines-cyclones"
+title = "National Disaster Management Guidelines: Management of Cyclones"
+publisher = "NDMA"
+lang = "en"
+url = ""
+hazards = ["cyclone"]
+
+[[document]]
+id = "ndma-guidelines-landslides"
+title = "National Disaster Management Guidelines: Management of Landslides and Snow Avalanches"
+publisher = "NDMA"
+lang = "en"
+url = ""
+hazards = ["landslide"]
+
+[[document]]
+id = "ndma-floods-dos-donts"
+title = "Floods: Do's and Don'ts"
+publisher = "NDMA"
+lang = "en"
+url = ""
+hazards = ["flood"]
+
+[[document]]
+id = "ndma-cyclone-dos-donts"
+title = "Cyclone: Do's and Don'ts"
+publisher = "NDMA"
+lang = "en"
+url = ""
+hazards = ["cyclone"]
+
+[[document]]
+id = "ndma-landslide-dos-donts"
+title = "Landslide: Do's and Don'ts"
+publisher = "NDMA"
+lang = "en"
+url = ""
+hazards = ["landslide"]
+
+[[document]]
+id = "ksdma-orange-book"
+title = "Orange Book of Disaster Management (Kerala)"
+publisher = "KSDMA"
+lang = "en"
+url = ""
+hazards = ["flood", "landslide", "cyclone"]
+notes = "Monsoon preparedness and response standard operating procedures for departments."
+
+[[document]]
+id = "ksdma-state-plan"
+title = "Kerala State Disaster Management Plan"
+publisher = "KSDMA"
+lang = "en"
+url = ""
+hazards = ["flood", "landslide", "cyclone"]
+
+[[document]]
+id = "imd-colour-coded-warnings"
+title = "IMD impact-based colour-coded weather warnings"
+publisher = "IMD"
+lang = "en"
+url = ""
+hazards = ["flood", "cyclone"]
+notes = "What green / yellow / orange / red alerts mean."
+
+[[document]]
+id = "ksdma-flood-dos-donts-ml"
+title = "വെള്ളപ്പൊക്കം: ചെയ്യേണ്ടതും ചെയ്യരുതാത്തതും"
+publisher = "KSDMA"
+lang = "ml"
+url = ""
+hazards = ["flood"]
+
+[[document]]
+id = "ksdma-landslide-dos-donts-ml"
+title = "ഉരുൾപൊട്ടൽ: ചെയ്യേണ്ടതും ചെയ്യരുതാത്തതും"
+publisher = "KSDMA"
+lang = "ml"
+url = ""
+hazards = ["landslide"]
+
+[[document]]
+id = "ksdma-emergency-kit-ml"
+title = "എമർജൻസി കിറ്റ്"
+publisher = "KSDMA"
+lang = "ml"
+url = ""
+hazards = ["flood", "landslide", "cyclone"]
