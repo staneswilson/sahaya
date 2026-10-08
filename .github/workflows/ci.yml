@@ -7,6 +7,22 @@ on:
 jobs:
   python:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: sahaya
+          POSTGRES_PASSWORD: sahaya
+          POSTGRES_DB: sahaya_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sahaya"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://sahaya:sahaya@localhost:5432/sahaya_test
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
