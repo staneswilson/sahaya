@@ -1,8 +1,117 @@
-from fastapi import FastAPI
+import logging
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from dataclasses import asdict
 
-app = FastAPI(title="Sahaya API", version="0.1.0")
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from api.agents.answer import AnswerService
+from api.config import get_settings
+from api.llm import LLMError
+
+log = logging.getLogger("sahaya")
 
 
-@app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+class AskRequest(BaseModel):
+    question: str = Field(min_length=2, max_length=1000)
+
+
+class CitationOut(BaseModel):
+    n: int
+    title: str
+    url: str
+    section: str | None = None
+    publisher: str | None = None
+    published_date: str | None = None
+    retrieved_at: str | None = None
+
+
+class AskResponse(BaseModel):
+    answer: str
+    refused: bool
+    citations: list[CitationOut]
+    disclaimer: str
+    text: str
+    timings_ms: dict[str, int]
+
+
+ServiceFactory = Callable[[], AsyncIterator[AnswerService]]
+
+
+@asynccontextmanager
+async def default_service() -> AsyncIterator[AnswerService]:
+    from psycopg_pool import AsyncConnectionPool
+
+    from api.db import configure_async
+    from api.llm import get_llm
+    from api.rag.embeddings import get_embedder
+    from api.rag.search import PgHybridRetriever
+
+    settings = get_settings()
+    pool = AsyncConnectionPool(
+        settings.database_url, configure=configure_async, min_size=1, max_size=5, open=False
+    )
+    await pool.open(wait=False)
+    try:
+        retriever = PgHybridRetriever(
+            pool,
+            get_embedder(settings),
+            candidates=settings.retrieval_candidates,
+            top_k=settings.retrieval_top_k,
+            rrf_k=settings.rrf_k,
+        )
+        yield AnswerService(retriever, get_llm(settings))
+    finally:
+        await pool.close()
+
+
+def create_app(service_factory: ServiceFactory = default_service) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with service_factory() as service:
+            app.state.service = service
+            yield
+
+    app = FastAPI(title="Sahaya API", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=get_settings().cors_origins,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+    )
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.post("/ask", response_model=AskResponse)
+    async def ask(body: AskRequest, request: Request) -> AskResponse:
+        service: AnswerService = request.app.state.service
+        try:
+            result = await service.answer(body.question.strip())
+        except LLMError as exc:
+            log.warning("llm failure: %s", exc)
+            raise HTTPException(503, "The language model is unavailable; try again.") from exc
+        return AskResponse(
+            answer=result.answer,
+            refused=result.refused,
+            citations=[
+                CitationOut(
+                    **{
+                        k: (v.isoformat() if hasattr(v, "isoformat") else v)
+                        for k, v in asdict(c).items()
+                    }
+                )
+                for c in result.citations
+            ],
+            disclaimer=result.disclaimer,
+            text=result.text,
+            timings_ms=result.timings_ms,
+        )
+
+    return app
+
+
+app = create_app()

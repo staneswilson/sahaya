@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-m3"
     hf_token: SecretStr | None = None
 
+    # Browsers allowed to call the API (the Next.js app)
+    cors_origins: list[str] = ["http://localhost:3000"]
+
     # Retrieval
     retrieval_candidates: int = 20
     retrieval_top_k: int = 6
