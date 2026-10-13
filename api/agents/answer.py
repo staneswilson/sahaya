@@ -4,8 +4,9 @@ import time
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-from api.agents.guard import DISCLAIMER, REFUSAL, enforce_citations
-from api.agents.prompts import SYSTEM_PROMPT, build_user_prompt
+from api.agents.guard import DISCLAIMERS, REFUSALS, enforce_citations
+from api.agents.prompts import build_system_prompt, build_user_prompt
+from api.lang import Lang, detect_language
 from api.llm import LLM, Message
 from api.rag.search import RetrievedChunk, Retriever
 
@@ -24,10 +25,11 @@ class Citation:
 @dataclass
 class Answer:
     question: str
+    lang: Lang
     answer: str
     refused: bool
     citations: list[Citation]
-    disclaimer: str = DISCLAIMER
+    disclaimer: str
     timings_ms: dict[str, int] = field(default_factory=dict)
 
     @property
@@ -58,19 +60,32 @@ class AnswerService:
         self.retriever = retriever
         self.llm = llm
 
-    async def answer(self, question: str) -> Answer:
+    async def answer(self, question: str, lang: Lang | None = None) -> Answer:
+        lang = lang or detect_language(question)
         timings: dict[str, int] = {}
+
+        def refusal() -> Answer:
+            return Answer(
+                question,
+                lang,
+                REFUSALS[lang],
+                refused=True,
+                citations=[],
+                disclaimer=DISCLAIMERS[lang],
+                timings_ms=timings,
+            )
+
         t0 = time.perf_counter()
+        # BGE-M3 is cross-lingual: a Malayalam question retrieves English chunks too.
         chunks = await self.retriever.search(question)
         timings["retrieve"] = _ms(t0)
-
         if not chunks:
-            return Answer(question, REFUSAL, refused=True, citations=[], timings_ms=timings)
+            return refusal()
 
         t1 = time.perf_counter()
         response = await self.llm.complete(
             [
-                Message("system", SYSTEM_PROMPT),
+                Message("system", build_system_prompt(lang)),
                 Message("user", build_user_prompt(question, chunks)),
             ]
         )
@@ -78,11 +93,17 @@ class AnswerService:
 
         guarded = enforce_citations(response.text, n_sources=len(chunks))
         if guarded.refused:
-            return Answer(question, REFUSAL, refused=True, citations=[], timings_ms=timings)
+            return refusal()
 
         citations = [_citation(n, chunks[n - 1]) for n in sorted(guarded.cited)]
         return Answer(
-            question, guarded.text, refused=False, citations=citations, timings_ms=timings
+            question,
+            lang,
+            guarded.text,
+            refused=False,
+            citations=citations,
+            disclaimer=DISCLAIMERS[lang],
+            timings_ms=timings,
         )
 
 

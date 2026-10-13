@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from api.agents.answer import AnswerService
 from api.config import get_settings
+from api.lang import Lang
 from api.llm import LLMError
 
 log = logging.getLogger("sahaya")
@@ -16,6 +17,9 @@ log = logging.getLogger("sahaya")
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=2, max_length=1000)
+    lang: Lang | None = Field(
+        default=None, description="Answer language; detected from the question when omitted"
+    )
 
 
 class CitationOut(BaseModel):
@@ -29,6 +33,7 @@ class CitationOut(BaseModel):
 
 
 class AskResponse(BaseModel):
+    lang: Lang
     answer: str
     refused: bool
     citations: list[CitationOut]
@@ -90,11 +95,12 @@ def create_app(service_factory: ServiceFactory = default_service) -> FastAPI:
     async def ask(body: AskRequest, request: Request) -> AskResponse:
         service: AnswerService = request.app.state.service
         try:
-            result = await service.answer(body.question.strip())
+            result = await service.answer(body.question.strip(), body.lang)
         except LLMError as exc:
             log.warning("llm failure: %s", exc)
             raise HTTPException(503, "The language model is unavailable; try again.") from exc
         return AskResponse(
+            lang=result.lang,
             answer=result.answer,
             refused=result.refused,
             citations=[

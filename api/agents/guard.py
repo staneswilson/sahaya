@@ -10,20 +10,38 @@ import re
 from dataclasses import dataclass, field
 
 from api.agents.prompts import NO_ANSWER
+from api.lang import Lang
 
 _CITATION = re.compile(r"\s*\[(\d+)\]")
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?।])\s+")
 _LEADING_CITATIONS = re.compile(r"^(\s*\[\d+\])+")
 
-DISCLAIMER = (
-    "Follow instructions from KSDMA, district authorities and emergency services. "
-    "Call 112 in an emergency."
-)
-REFUSAL = (
-    "I don't have verified information on that. Please check the Kerala State "
-    "Disaster Management Authority website (https://sdma.kerala.gov.in) or call "
-    "112 in an emergency."
-)
+# Malayalam strings were drafted by the author; have a native speaker review
+# any change to them (docs/safety.md, rule 1).
+DISCLAIMERS: dict[Lang, str] = {
+    "en": (
+        "Follow instructions from KSDMA, district authorities and emergency services. "
+        "Call 112 in an emergency."
+    ),
+    "ml": (
+        "കെഎസ്‌ഡിഎംഎ, ജില്ലാ ഭരണകൂടം, അടിയന്തര സേവനങ്ങൾ എന്നിവയുടെ നിർദ്ദേശങ്ങൾ "
+        "പാലിക്കുക. അടിയന്തര സാഹചര്യത്തിൽ 112-ൽ വിളിക്കുക."
+    ),
+}
+REFUSALS: dict[Lang, str] = {
+    "en": (
+        "I don't have verified information on that. Please check the Kerala State "
+        "Disaster Management Authority website (https://sdma.kerala.gov.in) or call "
+        "112 in an emergency."
+    ),
+    "ml": (
+        "ഇതിനെക്കുറിച്ച് സ്ഥിരീകരിച്ച വിവരങ്ങൾ എന്റെ പക്കൽ ഇല്ല. ദയവായി കേരള സംസ്ഥാന "
+        "ദുരന്ത നിവാരണ അതോറിറ്റിയുടെ വെബ്സൈറ്റ് (https://sdma.kerala.gov.in) "
+        "പരിശോധിക്കുക, അല്ലെങ്കിൽ അടിയന്തര സാഹചര്യത്തിൽ 112-ൽ വിളിക്കുക."
+    ),
+}
+DISCLAIMER = DISCLAIMERS["en"]
+REFUSAL = REFUSALS["en"]
 
 
 @dataclass

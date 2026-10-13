@@ -1,7 +1,7 @@
 import pytest
 
 from api.agents.answer import AnswerService
-from api.agents.guard import DISCLAIMER, REFUSAL
+from api.agents.guard import DISCLAIMER, DISCLAIMERS, REFUSAL, REFUSALS
 from api.tests.fakes import FakeLLM, FakeRetriever, chunk
 
 CHUNKS = [chunk(1, "Move to higher ground."), chunk(2, "Switch off electricity.")]
@@ -47,3 +47,24 @@ async def test_refuses_when_nothing_is_cited() -> None:
     llm = FakeLLM("The camp is at the government school.")
     result = await AnswerService(FakeRetriever(CHUNKS), llm).answer("Where is the camp?")
     assert result.refused
+
+
+@pytest.mark.anyio
+async def test_malayalam_question_gets_malayalam_rules_and_messages() -> None:
+    llm = FakeLLM("NO_ANSWER")
+    service = AnswerService(FakeRetriever(CHUNKS), llm)
+    result = await service.answer("വെള്ളം കയറിയാൽ എന്ത് ചെയ്യണം?")
+
+    assert result.lang == "ml"
+    assert result.refused
+    assert result.answer == REFUSALS["ml"]
+    assert result.disclaimer == DISCLAIMERS["ml"]
+    system = llm.calls[0][0][0].content
+    assert "Malayalam" in system and "keep the [n]" in system
+
+
+@pytest.mark.anyio
+async def test_explicit_language_overrides_detection() -> None:
+    llm = FakeLLM("ഉയർന്ന സ്ഥലത്തേക്ക് മാറുക [1].")
+    result = await AnswerService(FakeRetriever(CHUNKS), llm).answer("flood?", lang="ml")
+    assert result.lang == "ml" and not result.refused
