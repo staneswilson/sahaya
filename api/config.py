@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-m3"
     hf_token: SecretStr | None = None
 
+    # How Malayalam answers are produced: "direct" asks the LLM to write Malayalam;
+    # "translate" generates English and translates it with IndicTrans2.
+    answer_strategy: Literal["direct", "translate"] = "direct"
+
     # Browsers allowed to call the API (the Next.js app)
     cors_origins: list[str] = ["http://localhost:3000"]
 

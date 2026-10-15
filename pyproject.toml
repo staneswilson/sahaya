@@ -23,6 +23,11 @@ dependencies = [
 local-embeddings = [
     "sentence-transformers>=3.0",
 ]
+translation = [
+    "sentencepiece>=0.2",
+    "torch>=2.3",
+    "transformers>=4.44",
+]
 
 [dependency-groups]
 dev = [

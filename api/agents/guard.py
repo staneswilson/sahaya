@@ -52,7 +52,7 @@ class GuardResult:
     dropped: list[str] = field(default_factory=list)
 
 
-def _split_sentences(line: str) -> list[str]:
+def split_sentences(line: str) -> list[str]:
     parts = _SENTENCE_SPLIT.split(line.strip())
     merged: list[str] = []
     for part in parts:
@@ -80,7 +80,7 @@ def enforce_citations(draft: str, n_sources: int) -> GuardResult:
         bullet = re.match(r"^\s*([-*•]|\d+[.)])\s+", line)
         prefix = bullet.group(0) if bullet else ""
         kept: list[str] = []
-        for sentence in _split_sentences(line[len(prefix) :]):
+        for sentence in split_sentences(line[len(prefix) :]):
             valid = [int(n) for n in _CITATION.findall(sentence) if 1 <= int(n) <= n_sources]
             if not valid:
                 dropped.append(sentence)

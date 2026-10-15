@@ -3,12 +3,16 @@
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from typing import Literal
+
+import anyio
 
 from api.agents.guard import DISCLAIMERS, REFUSALS, enforce_citations
 from api.agents.prompts import build_system_prompt, build_user_prompt
 from api.lang import Lang, detect_language
 from api.llm import LLM, Message
 from api.rag.search import RetrievedChunk, Retriever
+from api.translate import Translator, translate_preserving_citations
 
 
 @dataclass
@@ -56,9 +60,20 @@ def _citation(n: int, chunk: RetrievedChunk) -> Citation:
 
 
 class AnswerService:
-    def __init__(self, retriever: Retriever, llm: LLM) -> None:
+    def __init__(
+        self,
+        retriever: Retriever,
+        llm: LLM,
+        *,
+        strategy: Literal["direct", "translate"] = "direct",
+        translator: Translator | None = None,
+    ) -> None:
+        if strategy == "translate" and translator is None:
+            raise ValueError("the translate strategy needs a translator")
         self.retriever = retriever
         self.llm = llm
+        self.strategy = strategy
+        self.translator = translator
 
     async def answer(self, question: str, lang: Lang | None = None) -> Answer:
         lang = lang or detect_language(question)
@@ -82,10 +97,11 @@ class AnswerService:
         if not chunks:
             return refusal()
 
+        translate = lang == "ml" and self.strategy == "translate"
         t1 = time.perf_counter()
         response = await self.llm.complete(
             [
-                Message("system", build_system_prompt(lang)),
+                Message("system", build_system_prompt("en" if translate else lang)),
                 Message("user", build_user_prompt(question, chunks)),
             ]
         )
@@ -95,11 +111,20 @@ class AnswerService:
         if guarded.refused:
             return refusal()
 
+        text = guarded.text
+        if translate:
+            assert self.translator is not None
+            t2 = time.perf_counter()
+            text = await anyio.to_thread.run_sync(
+                translate_preserving_citations, text, self.translator
+            )
+            timings["translate"] = _ms(t2)
+
         citations = [_citation(n, chunks[n - 1]) for n in sorted(guarded.cited)]
         return Answer(
             question,
             lang,
-            guarded.text,
+            text,
             refused=False,
             citations=citations,
             disclaimer=DISCLAIMERS[lang],

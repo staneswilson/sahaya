@@ -67,7 +67,17 @@ async def default_service() -> AsyncIterator[AnswerService]:
             top_k=settings.retrieval_top_k,
             rrf_k=settings.rrf_k,
         )
-        yield AnswerService(retriever, get_llm(settings))
+        translator = None
+        if settings.answer_strategy == "translate":
+            from api.translate import get_translator
+
+            translator = get_translator()
+        yield AnswerService(
+            retriever,
+            get_llm(settings),
+            strategy=settings.answer_strategy,
+            translator=translator,
+        )
     finally:
         await pool.close()
 
