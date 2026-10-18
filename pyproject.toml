@@ -17,6 +17,7 @@ dependencies = [
     "beautifulsoup4>=4.12",
     "tokenizers>=0.20",
     "numpy>=1.26",
+    "mcp>=1.9",
 ]
 
 [project.optional-dependencies]
