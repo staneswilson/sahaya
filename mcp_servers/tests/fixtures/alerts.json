@@ -1,0 +1,9 @@
+{
+  "source": {"name": "TEST FIXTURE (synthetic) - KSDMA district alerts", "url": "https://example.gov.in/alerts"},
+  "fetched_at": "2026-07-01T06:00:00+05:30",
+  "records": [
+    {"district": "Thrissur", "level": "red", "hazard": "extremely heavy rainfall", "valid_for": "2026-07-01", "issued_at": "2026-07-01T05:30:00+05:30", "issuer": "IMD", "source_url": "https://example.gov.in/alerts/thrissur"},
+    {"district": "Idukki", "level": "orange", "hazard": "very heavy rainfall", "valid_for": "2026-07-01", "issued_at": "2026-07-01T05:30:00+05:30", "issuer": "IMD"},
+    {"district": "Trichur", "level": "purple", "hazard": "bad record that must be ignored"}
+  ]
+}

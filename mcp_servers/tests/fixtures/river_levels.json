@@ -1,0 +1,8 @@
+{
+  "source": {"name": "TEST FIXTURE (synthetic) - CWC river levels", "url": "https://example.gov.in/rivers"},
+  "fetched_at": "2026-07-01T06:00:00+05:30",
+  "records": [
+    {"station": "Arangali", "river": "Chalakudy", "district": "Thrissur", "level_m": 8.4, "warning_level_m": 7.1, "danger_level_m": 8.1, "observed_at": "2026-07-01T05:00:00+05:30"},
+    {"station": "Neeleswaram", "river": "Periyar", "district": "Ernakulam", "level_m": 9.0, "warning_level_m": 9.5, "danger_level_m": 10.5, "observed_at": "2026-07-01T05:00:00+05:30"}
+  ]
+}
