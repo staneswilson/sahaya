@@ -1,0 +1,9 @@
+{
+  "source": {"name": "TEST FIXTURE (synthetic) - district relief camp list", "url": "https://example.gov.in/camps"},
+  "fetched_at": "2026-07-01T06:00:00+05:30",
+  "records": [
+    {"name": "Test Camp A (school hall)", "district": "Thrissur", "taluk": "Chalakudy", "village": "Village A", "status": "open", "as_of": "2026-07-01"},
+    {"name": "Test Camp B (community hall)", "district": "Thrissur", "taluk": "Mukundapuram", "village": "Village B", "status": "open", "as_of": "2026-07-01"},
+    {"name": "Test Camp C", "district": "Alappuzha", "taluk": "Kuttanad", "status": "open", "as_of": "2026-07-01"}
+  ]
+}
