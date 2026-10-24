@@ -2,6 +2,7 @@ import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,6 +27,7 @@ class CitationOut(BaseModel):
     n: int
     title: str
     url: str
+    kind: Literal["document", "live"] = "document"
     section: str | None = None
     publisher: str | None = None
     published_date: str | None = None
@@ -39,6 +41,7 @@ class AskResponse(BaseModel):
     citations: list[CitationOut]
     disclaimer: str
     text: str
+    tools_used: list[str]
     timings_ms: dict[str, int]
 
 
@@ -72,9 +75,15 @@ async def default_service() -> AsyncIterator[AnswerService]:
             from api.translate import get_translator
 
             translator = get_translator()
+        toolbox = None
+        if settings.mcp_server_url:
+            from api.tools.mcp import MCPToolbox
+
+            toolbox = MCPToolbox(settings.mcp_server_url)
         yield AnswerService(
             retriever,
             get_llm(settings),
+            toolbox=toolbox,
             strategy=settings.answer_strategy,
             translator=translator,
         )
@@ -124,6 +133,7 @@ def create_app(service_factory: ServiceFactory = default_service) -> FastAPI:
             ],
             disclaimer=result.disclaimer,
             text=result.text,
+            tools_used=result.tools_used,
             timings_ms=result.timings_ms,
         )
 

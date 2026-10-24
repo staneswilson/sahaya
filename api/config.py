@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-m3"
     hf_token: SecretStr | None = None
 
+    # sahaya-live MCP server (Streamable HTTP), e.g. http://localhost:8001/mcp.
+    # Leave empty to answer from documents only.
+    mcp_server_url: str | None = None
+
     # How Malayalam answers are produced: "direct" asks the LLM to write Malayalam;
     # "translate" generates English and translates it with IndicTrans2.
     answer_strategy: Literal["direct", "translate"] = "direct"
