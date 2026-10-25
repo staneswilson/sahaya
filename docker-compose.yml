@@ -24,11 +24,24 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql://sahaya:${POSTGRES_PASSWORD:-sahaya-local-only}@db:5432/sahaya
+      MCP_SERVER_URL: http://mcp:8001/mcp
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       db:
         condition: service_healthy
+      mcp:
+        condition: service_started
+
+  mcp:
+    build:
+      context: .
+      dockerfile: mcp_servers/Dockerfile
+    volumes:
+      # The fetchers (phase 2) write here; until then the tools report "unavailable".
+      - ./data/live:/app/data/live:ro
+    ports:
+      - "127.0.0.1:8001:8001"
 
 volumes:
   pgdata:
