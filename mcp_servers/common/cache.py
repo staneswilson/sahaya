@@ -60,14 +60,25 @@ class LiveCache:
 
     @classmethod
     def from_env(cls) -> "LiveCache":
+        """LIVE_DATA_S3_URI=s3://bucket/prefix in AWS; LIVE_DATA_DIR locally."""
+        s3_uri = os.environ.get("LIVE_DATA_S3_URI")
+        if s3_uri:
+            return S3LiveCache(s3_uri)
         return cls(Path(os.environ.get("LIVE_DATA_DIR", "data/live")))
 
-    def load(self, name: str) -> CachedFeed:
+    def _read(self, name: str) -> str | None:
         path = self.directory / f"{name}.json"
-        if not path.exists():
+        return path.read_text(encoding="utf-8") if path.exists() else None
+
+    def load(self, name: str) -> CachedFeed:
+        try:
+            text = self._read(name)
+        except Exception as exc:  # storage outage: report unavailable, never crash
+            raise CacheUnavailable(f"could not read cached {name} data: {exc}") from exc
+        if text is None:
             raise CacheUnavailable(f"no cached {name} data")
         try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
+            raw = json.loads(text)
             fetched_at = datetime.fromisoformat(raw["fetched_at"])
             if fetched_at.tzinfo is None:
                 raise ValueError("fetched_at must include a timezone")
@@ -80,6 +91,31 @@ class LiveCache:
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise CacheUnavailable(f"cached {name} data is malformed: {exc}") from exc
+
+
+class S3LiveCache(LiveCache):
+    """Reads <prefix>/<name>.json from S3 (written by the ingestion service)."""
+
+    def __init__(self, uri: str, now: Callable[[], datetime] | None = None, client=None) -> None:
+        if not uri.startswith("s3://"):
+            raise ValueError("LIVE_DATA_S3_URI must look like s3://bucket/prefix")
+        bucket, _, prefix = uri.removeprefix("s3://").partition("/")
+        super().__init__(Path(prefix), now)
+        self.bucket = bucket
+        self.prefix = prefix.strip("/")
+        if client is None:
+            import boto3
+
+            client = boto3.client("s3")
+        self.client = client
+
+    def _read(self, name: str) -> str | None:
+        key = f"{self.prefix}/{name}.json" if self.prefix else f"{name}.json"
+        try:
+            obj = self.client.get_object(Bucket=self.bucket, Key=key)
+        except self.client.exceptions.NoSuchKey:
+            return None
+        return obj["Body"].read().decode("utf-8")
 
 
 def unavailable(what: str, official_url: str) -> dict[str, Any]:

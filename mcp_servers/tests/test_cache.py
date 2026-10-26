@@ -1,10 +1,11 @@
+import io
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from mcp_servers.common.cache import CacheUnavailable, LiveCache
+from mcp_servers.common.cache import CacheUnavailable, LiveCache, S3LiveCache
 from mcp_servers.common.kerala import normalise_district
 
 FETCHED = datetime(2026, 7, 1, 6, 0, tzinfo=UTC)
@@ -56,3 +57,36 @@ def test_missing_and_malformed_caches(tmp_path: Path) -> None:
 )
 def test_normalise_district(name: str, expected: str | None) -> None:
     assert normalise_district(name) == expected
+
+
+class FakeS3:
+    class exceptions:
+        class NoSuchKey(Exception):
+            pass
+
+    def __init__(self, objects: dict[str, str]) -> None:
+        self.objects = objects
+        self.requested: list[tuple[str, str]] = []
+
+    def get_object(self, Bucket: str, Key: str) -> dict:
+        self.requested.append((Bucket, Key))
+        if Key not in self.objects:
+            raise self.exceptions.NoSuchKey(Key)
+        return {"Body": io.BytesIO(self.objects[Key].encode())}
+
+
+def test_s3_cache_reads_prefixed_keys() -> None:
+    body = json.dumps(
+        {
+            "source": {"name": "S3 feed", "url": "https://example.gov.in/s3"},
+            "fetched_at": FETCHED.isoformat(),
+            "records": [],
+        }
+    )
+    s3 = FakeS3({"live/alerts.json": body})
+    cache = S3LiveCache("s3://sahaya-data/live/", client=s3)
+
+    assert cache.load("alerts").source_name == "S3 feed"
+    assert s3.requested == [("sahaya-data", "live/alerts.json")]
+    with pytest.raises(CacheUnavailable):
+        cache.load("relief_camps")
