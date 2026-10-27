@@ -52,11 +52,14 @@ ServiceFactory = Callable[[], AsyncIterator[AnswerService]]
 async def default_service() -> AsyncIterator[AnswerService]:
     from psycopg_pool import AsyncConnectionPool
 
+    from api.aws_secrets import load_ssm_secrets
     from api.db import configure_async
     from api.llm import get_llm
     from api.rag.embeddings import get_embedder
     from api.rag.search import PgHybridRetriever
 
+    if load_ssm_secrets():  # AWS: secrets arrive as SSM parameter names
+        get_settings.cache_clear()
     settings = get_settings()
     pool = AsyncConnectionPool(
         settings.database_url, configure=configure_async, min_size=1, max_size=5, open=False
