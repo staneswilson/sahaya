@@ -6,6 +6,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_LINK_MODE=copy
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /usr/local/bin/uv
+# Lets the same image run on Lambda (function URL -> HTTP on AWS_LWA_PORT);
+# it does nothing when the container runs anywhere else.
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:0.8.4 /lambda-adapter /opt/extensions/lambda-adapter
 
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
