@@ -1,0 +1,414 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Sahaya runtime: the FastAPI service and the sahaya-live MCP server as Lambda
+  container functions behind function URLs (via the Lambda Web Adapter), a
+  private S3 bucket for live-data caches, one least-privilege role per service,
+  30-day log retention, an alarm on the API 5xx rate and a monthly budget alert.
+  Postgres with pgvector is external (connection string in SSM).
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    arch: >-
+      Browser -> api function URL (/ask) -> LLM API + Postgres(pgvector) + mcp
+      function URL (/mcp) -> S3 live caches. Lambda instead of App Runner (in
+      maintenance mode since 2026-03) or Fargate (needs an ALB or NAT that alone
+      exceeds the monthly budget). No VPC, so the database is a managed Postgres
+      reachable over TLS rather than a private RDS instance.
+    must:
+      - "Secrets come only from SSM SecureString parameters under SsmPrefix, never template parameters"
+      - "Each function keeps its own execution role"
+      - "Function names must stay <stack>-api and <stack>-mcp; the CI role in ecr.yaml is scoped to them"
+
+Parameters:
+  ApiRepositoryUri:
+    Type: String
+    Description: ApiRepositoryUri output of the ecr stack
+  McpRepositoryUri:
+    Type: String
+    Description: McpRepositoryUri output of the ecr stack
+  ImageTag:
+    Type: String
+    Default: latest
+    Description: Image tag used when the functions are created; CI later updates code by git SHA
+  SsmPrefix:
+    Type: String
+    Default: /sahaya
+    AllowedPattern: "^/[A-Za-z0-9_./-]+[A-Za-z0-9_-]$"
+    Description: >-
+      Path holding SecureString parameters database-url, hf-token and either
+      gemini-api-key or groq-api-key (created by hand; see infra/README.md)
+  LlmProvider:
+    Type: String
+    Default: gemini
+    AllowedValues: [gemini, groq]
+  WebOrigin:
+    Type: String
+    Description: Origin of the Next.js site allowed by CORS, e.g. https://sahaya.example.org
+    AllowedPattern: "^https?://[^/]+$"
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: Optional address for alarm and budget notifications (leave empty to skip)
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 10
+    MinValue: 1
+
+Conditions:
+  UseGemini: !Equals [!Ref LlmProvider, gemini]
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Resources:
+  LiveDataBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          Cached copies of official feeds under live/<name>.json, written by the
+          ingestion service and read by the MCP server. Versioned so a bad fetch
+          can be rolled back and old data is never silently lost.
+        must:
+          - "Must stay private: public access block on, TLS-only bucket policy"
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-old-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 90
+
+  LiveDataBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref LiveDataBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt LiveDataBucket.Arn
+              - !Sub "${LiveDataBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-api"
+      RetentionInDays: 30
+
+  McpLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-mcp"
+      RetentionInDays: 30
+
+  ApiRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          Execution role of the API. Reads only its own SecureString parameters
+          and writes only its own log group; no S3 access, because the API reaches
+          live data through the MCP server.
+        must:
+          - "Must not be shared with the MCP function"
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: api-runtime
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt ApiLogGroup.Arn
+              - Sid: ReadOwnSecrets
+                Effect: Allow
+                Action: ssm:GetParameters
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/*"
+
+  McpRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Execution role of the MCP server; read-only access to the live/ prefix of the cache bucket.
+        must:
+          - "Must stay read-only on S3; writing caches is the ingestion service's job"
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: mcp-runtime
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt McpLogGroup.Arn
+              - Sid: ReadLiveCaches
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${LiveDataBucket.Arn}/live/*"
+              - Sid: DistinguishMissingKeys
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt LiveDataBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix: live/*
+
+  McpFunction:
+    Type: AWS::Lambda::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          sahaya-live MCP server (stateless Streamable HTTP, JSON responses) in
+          the same container image used by docker compose; the Lambda Web Adapter
+          in the image translates function URL events to HTTP on port 8001.
+        must:
+          - "AWS_LWA_PORT must match MCP_PORT in mcp_servers/Dockerfile (8001)"
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-mcp"
+      PackageType: Image
+      Code:
+        ImageUri: !Sub "${McpRepositoryUri}:${ImageTag}"
+      Role: !GetAtt McpRole.Arn
+      Architectures: [x86_64]
+      MemorySize: 512
+      Timeout: 15
+      LoggingConfig:
+        LogGroup: !Ref McpLogGroup
+      Environment:
+        Variables:
+          AWS_LWA_PORT: "8001"
+          AWS_LWA_READINESS_CHECK_PROTOCOL: tcp
+          LIVE_DATA_S3_URI: !Sub "s3://${LiveDataBucket}/live"
+
+  McpFunctionUrl:
+    Type: AWS::Lambda::Url
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          Public, unauthenticated: it serves only public official data,
+          read-only. Switch to AWS_IAM auth (and SigV4 in MCPToolbox) if it ever
+          serves anything user-specific.
+    Properties:
+      TargetFunctionArn: !GetAtt McpFunction.Arn
+      AuthType: NONE
+
+  McpFunctionUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref McpFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  McpFunctionInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref McpFunction
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+  ApiFunction:
+    Type: AWS::Lambda::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          FastAPI /ask in the same image used by docker compose. Embeddings use
+          the Hugging Face Inference API (EMBEDDING_PROVIDER=hf_api) so the image
+          stays small. Timeout covers up to three tool rounds plus generation.
+        must:
+          - "AWS_LWA_PORT must match the uvicorn port in api/Dockerfile (8000)"
+          - "Secrets must come from SSM at runtime, never plain environment values"
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-api"
+      PackageType: Image
+      Code:
+        ImageUri: !Sub "${ApiRepositoryUri}:${ImageTag}"
+      Role: !GetAtt ApiRole.Arn
+      Architectures: [x86_64]
+      MemorySize: 1024
+      Timeout: 60
+      LoggingConfig:
+        LogGroup: !Ref ApiLogGroup
+      Environment:
+        Variables:
+          AWS_LWA_PORT: "8000"
+          AWS_LWA_READINESS_CHECK_PATH: /health
+          LLM_PROVIDER: !Ref LlmProvider
+          EMBEDDING_PROVIDER: hf_api
+          MCP_SERVER_URL: !Sub "${McpFunctionUrl.FunctionUrl}mcp"
+          CORS_ORIGINS: !Sub '["${WebOrigin}"]'
+          # Names, not values: api/aws_secrets.py resolves these at startup.
+          SSM_DATABASE_URL: !Sub "${SsmPrefix}/database-url"
+          SSM_HF_TOKEN: !Sub "${SsmPrefix}/hf-token"
+          SSM_GEMINI_API_KEY: !If [UseGemini, !Sub "${SsmPrefix}/gemini-api-key", ""]
+          SSM_GROQ_API_KEY: !If [UseGemini, "", !Sub "${SsmPrefix}/groq-api-key"]
+
+  ApiFunctionUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt ApiFunction.Arn
+      # CORS is handled by FastAPI (CORS_ORIGINS); configuring it here as well
+      # would send duplicate headers.
+      AuthType: NONE
+
+  ApiFunctionUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  ApiFunctionInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      KmsMasterKeyId: alias/aws/sns
+      Subscription: !If
+        - HasAlarmEmail
+        - - Endpoint: !Ref AlarmEmail
+            Protocol: email
+        - !Ref AWS::NoValue
+
+  ApiErrorRateAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          Fires when more than 5% of function URL requests return 5xx over two
+          5-minute periods. A rate, not a count, so one failure in a quiet hour
+          does not page.
+    Properties:
+      AlarmDescription: Sahaya API 5xx rate above 5%
+      ComparisonOperator: GreaterThanThreshold
+      Threshold: 5
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlarmTopic
+      Metrics:
+        - Id: errorRate
+          Label: 5xx percent
+          Expression: "IF(requests > 0, 100 * errors / requests, 0)"
+          ReturnData: true
+        - Id: errors
+          ReturnData: false
+          MetricStat:
+            Period: 300
+            Stat: Sum
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Url5xxCount
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref ApiFunction
+        - Id: requests
+          ReturnData: false
+          MetricStat:
+            Period: 300
+            Stat: Sum
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: UrlRequestCount
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref ApiFunction
+
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Condition: HasAlarmEmail
+    Properties:
+      Budget:
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref MonthlyBudgetUsd
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref AlarmEmail
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref AlarmEmail
+
+Outputs:
+  ApiUrl:
+    Description: Public URL of the API (set NEXT_PUBLIC_API_URL to this, without the trailing slash)
+    Value: !GetAtt ApiFunctionUrl.FunctionUrl
+  McpUrl:
+    Description: Base URL of the MCP server; the Streamable HTTP endpoint is <url>mcp
+    Value: !GetAtt McpFunctionUrl.FunctionUrl
+  LiveDataBucketName:
+    Value: !Ref LiveDataBucket
+  AlarmTopicArn:
+    Value: !Ref AlarmTopic
