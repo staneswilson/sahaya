@@ -1,0 +1,54 @@
+name: deploy
+
+# Manual for now; phase 2 (week 8) switches this to run on every merge to main.
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # OIDC token for AWS, no stored access keys
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  APP_STACK: ${{ vars.APP_STACK_NAME || 'sahaya-app' }}
+  API_REPO: ${{ vars.ECR_API_REPOSITORY_URI }}
+  MCP_REPO: ${{ vars.ECR_MCP_REPOSITORY_URI }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_PUSH_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push images
+        run: |
+          set -euo pipefail
+          for svc in api mcp; do
+            if [ "$svc" = api ]; then repo="$API_REPO"; file=api/Dockerfile; else repo="$MCP_REPO"; file=mcp_servers/Dockerfile; fi
+            docker build --platform linux/amd64 -f "$file" -t "$repo:$GITHUB_SHA" -t "$repo:latest" .
+            docker push "$repo:$GITHUB_SHA"
+            docker push "$repo:latest"
+          done
+
+      - name: Roll out to Lambda
+        run: |
+          set -euo pipefail
+          for svc in mcp api; do
+            if [ "$svc" = api ]; then repo="$API_REPO"; else repo="$MCP_REPO"; fi
+            aws lambda update-function-code \
+              --function-name "$APP_STACK-$svc" \
+              --image-uri "$repo:$GITHUB_SHA" > /dev/null
+            aws lambda wait function-updated-v2 --function-name "$APP_STACK-$svc"
+            echo "$svc now runs $GITHUB_SHA"
+          done
