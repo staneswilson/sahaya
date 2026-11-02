@@ -30,6 +30,27 @@ class Settings(BaseSettings):
     # Leave empty to answer from documents only.
     mcp_server_url: str | None = None
 
+    # Phase 2 multi-agent & A2A settings
+    agent_transport: Literal["inprocess", "a2a"] = "inprocess"
+    retrieval_a2a_url: str | None = None
+    live_data_a2a_url: str | None = None
+    use_llm_router: bool = False
+
+    # Phase 2 Neo4j AuraDB / local Neo4j
+    neo4j_uri: str | None = None
+    neo4j_user: str = "neo4j"
+    neo4j_password: SecretStr | None = None
+
+    # Phase 2 opt-in memory & internal service auth
+    memory_enabled: bool = True
+    memory_secret: SecretStr | None = None
+    bot_secret: SecretStr | None = None
+    ingest_secret: SecretStr | None = None
+
+    # Live data cache location (shared with dashboard GraphQL alerts view)
+    live_data_dir: str = "data/live"
+    live_data_s3_uri: str | None = None
+
     # How Malayalam answers are produced: "direct" asks the LLM to write Malayalam;
     # "translate" generates English and translates it with IndicTrans2.
     answer_strategy: Literal["direct", "translate"] = "direct"
