@@ -66,7 +66,10 @@ def to_or_tsquery(question: str) -> str | None:
 
 
 _VECTOR_SQL = """
-SELECT id FROM chunks ORDER BY embedding <=> %(embedding)s LIMIT %(limit)s
+SELECT id FROM chunks
+WHERE superseded_at IS NULL
+ORDER BY embedding <=> %(embedding)s
+LIMIT %(limit)s
 """
 
 # Each chunk was indexed with the config for its own language, so the query is
@@ -76,7 +79,7 @@ WITH q AS (
     SELECT to_tsquery('english', %(query)s) AS en, to_tsquery('simple', %(query)s) AS ml
 )
 SELECT id FROM chunks, q
-WHERE fts @@ q.en OR fts @@ q.ml
+WHERE superseded_at IS NULL AND (fts @@ q.en OR fts @@ q.ml)
 ORDER BY ts_rank_cd(fts, q.en) + ts_rank_cd(fts, q.ml) DESC
 LIMIT %(limit)s
 """

@@ -66,14 +66,25 @@ def build_records(
 
 
 def store_records(
-    conn: psycopg.Connection, records: list[ChunkRecord], embeddings: list[list[float]]
+    conn: psycopg.Connection,
+    records: list[ChunkRecord],
+    embeddings: list[list[float]],
+    *,
+    supersede: bool = False,
 ) -> None:
     if not records:
         return
     import numpy as np
 
     with conn.transaction():
-        conn.execute("DELETE FROM chunks WHERE doc_id = %s", (records[0].doc_id,))
+        if supersede:
+            conn.execute(
+                "UPDATE chunks SET superseded_at = now() "
+                "WHERE doc_id = %s AND superseded_at IS NULL",
+                (records[0].doc_id,),
+            )
+        else:
+            conn.execute("DELETE FROM chunks WHERE doc_id = %s", (records[0].doc_id,))
         with conn.cursor() as cur:
             cur.executemany(
                 """
