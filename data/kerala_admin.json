@@ -1,0 +1,153 @@
+{
+  "districts": [
+    {
+      "name": "Thiruvananthapuram",
+      "aliases": ["trivandrum", "tvm", "തിരുവനന്തപുരം"],
+      "taluks": ["Chirayinkeezhu", "Nedumangad", "Neyyattinkara", "Thiruvananthapuram", "Varkala", "Kattakada"],
+      "taluk_villages": {
+        "Thiruvananthapuram": ["Attipra", "Cheruvakkal", "Kadakampally", "Pettah", "Vanchiyoor"],
+        "Neyyattinkara": ["Athiyannoor", "Balaramapuram", "Neyyattinkara", "Vizhinjam"],
+        "Nedumangad": ["Anad", "Aruvikkara", "Nedumangad", "Vithura"],
+        "Varkala": ["Cherunniyoor", "Edava", "Varkala"],
+        "Chirayinkeezhu": ["Attingal", "Chirayinkeezhu", "Kadakkavoor"],
+        "Kattakada": ["Amboori", "Kattakada", "Maranalloor"]
+      }
+    },
+    {
+      "name": "Kollam",
+      "aliases": ["quilon", "കൊല്ലം"],
+      "taluks": ["Karunagappally", "Kollam", "Kottarakkara", "Kunnathur", "Pathanapuram", "Punalur"],
+      "taluk_villages": {
+        "Kollam": ["Eravipuram", "Kollam East", "Mayyanad", "Munroe Island"],
+        "Karunagappally": ["Alappad", "Chavara", "Karunagappally"],
+        "Kunnathur": ["Mynagappally", "Sasthamcotta", "West Kallada"],
+        "Punalur": ["Aryankavu", "Kulathupuzha", "Punalur"]
+      }
+    },
+    {
+      "name": "Pathanamthitta",
+      "aliases": ["പത്തനംതിട്ട"],
+      "taluks": ["Adoor", "Konni", "Kozhencherry", "Mallappally", "Ranni", "Thiruvalla"],
+      "taluk_villages": {
+        "Thiruvalla": ["Kadapra", "Kuttoor", "Niranam", "Peringara", "Thiruvalla"],
+        "Kozhencherry": ["Aranmula", "Kozhencherry", "Mallapuzhassery", "Pathanamthitta"],
+        "Ranni": ["Pazhavangadi", "Perunad", "Ranni", "Vadasserikkara"],
+        "Adoor": ["Adoor", "Enathu", "Pandalam"]
+      }
+    },
+    {
+      "name": "Alappuzha",
+      "aliases": ["alleppey", "ആലപ്പുഴ"],
+      "taluks": ["Ambalappuzha", "Chengannur", "Cherthala", "Karthikappally", "Kuttanad", "Mavelikkara"],
+      "taluk_villages": {
+        "Kuttanad": ["Champakulam", "Edathua", "Kainakary", "Kavalam", "Muttar", "Pulincunnoo", "Ramankary"],
+        "Chengannur": ["Ala", "Chengannur", "Cheriyanad", "Mannar", "Pandanad"],
+        "Ambalappuzha": ["Alappuzha West", "Ambalappuzha", "Punnapra"],
+        "Karthikappally": ["Haripad", "Karthikappally", "Kayamkulam"]
+      }
+    },
+    {
+      "name": "Kottayam",
+      "aliases": ["കോട്ടയം"],
+      "taluks": ["Changanassery", "Kanjirappally", "Kottayam", "Meenachil", "Vaikom"],
+      "taluk_villages": {
+        "Kottayam": ["Aymanam", "Kumarakom", "Nattakom", "Thiruvarppu"],
+        "Meenachil": ["Erattupetta", "Lalam", "Pala", "Teekoy"],
+        "Vaikom": ["Chempu", "Thalayazham", "Vaikom", "Vechoor"]
+      }
+    },
+    {
+      "name": "Idukki",
+      "aliases": ["ഇടുക്കി"],
+      "taluks": ["Devikulam", "Idukki", "Peerumade", "Thodupuzha", "Udumbanchola"],
+      "taluk_villages": {
+        "Idukki": ["Idukki", "Kanjikuzhy", "Mariyapuram", "Vazhathope"],
+        "Devikulam": ["Devikulam", "Kannan Devan Hills", "Munnar", "Pettimudi"],
+        "Thodupuzha": ["Karimannoor", "Muttom", "Thodupuzha", "Vannappuram"],
+        "Peerumade": ["Elappara", "Kokkayyar", "Peerumade", "Periyar"]
+      }
+    },
+    {
+      "name": "Ernakulam",
+      "aliases": ["cochin", "kochi", "എറണാകുളം", "കൊച്ചി"],
+      "taluks": ["Aluva", "Kanayannur", "Kochi", "Kothamangalam", "Kunnathunad", "Muvattupuzha", "Paravur"],
+      "taluk_villages": {
+        "Aluva": ["Aluva East", "Aluva West", "Chengamanad", "Nedumbassery"],
+        "Paravur": ["Chendamangalam", "Eloor", "Paravur", "Puthenvelikkara"],
+        "Kanayannur": ["Edappally", "Elamkulam", "Maradu", "Thrikkakara"],
+        "Kothamangalam": ["Keerampara", "Kothamangalam", "Pindimana"]
+      }
+    },
+    {
+      "name": "Thrissur",
+      "aliases": ["trichur", "തൃശ്ശൂർ", "തൃശൂർ"],
+      "taluks": ["Chalakudy", "Chavakkad", "Kodungallur", "Kunnamkulam", "Mukundapuram", "Thalapilly", "Thrissur"],
+      "taluk_villages": {
+        "Chalakudy": ["Athirappilly", "Chalakudy", "Koratty", "Mala", "Pariyaram"],
+        "Mukundapuram": ["Irinjalakuda", "Karalam", "Pullur", "Puthukkad"],
+        "Thrissur": ["Arimpur", "Cherpu", "Ollur", "Thrissur"],
+        "Kodungallur": ["Eriyad", "Kodungallur", "Methala"]
+      }
+    },
+    {
+      "name": "Palakkad",
+      "aliases": ["palghat", "പാലക്കാട്"],
+      "taluks": ["Alathur", "Chittur", "Mannarkkad", "Ottapalam", "Palakkad", "Pattambi", "Attappady"],
+      "taluk_villages": {
+        "Mannarkkad": ["Agali", "Mannarkkad", "Pudur", "Sholayur"],
+        "Palakkad": ["Malampuzha", "Palakkad I", "Pudussery"],
+        "Ottapalam": ["Ottapalam", "Shoranur", "Vaniyamkulam"]
+      }
+    },
+    {
+      "name": "Malappuram",
+      "aliases": ["മലപ്പുറം"],
+      "taluks": ["Eranad", "Kondotty", "Nilambur", "Perinthalmanna", "Ponnani", "Tirur", "Tirurangadi"],
+      "taluk_villages": {
+        "Nilambur": ["Chungathara", "Edakkara", "Moothedam", "Nilambur", "Pothukal"],
+        "Eranad": ["Areekode", "Kavalappara", "Manjeri"],
+        "Ponnani": ["Edappal", "Ponnani", "Veliyankode"]
+      }
+    },
+    {
+      "name": "Kozhikode",
+      "aliases": ["calicut", "കോഴിക്കോട്"],
+      "taluks": ["Koyilandy", "Kozhikode", "Thamarassery", "Vatakara"],
+      "taluk_villages": {
+        "Thamarassery": ["Kodenchery", "Puthuppadi", "Thamarassery", "Thiruvambady"],
+        "Kozhikode": ["Beypore", "Cheruvannur", "Elathur", "Mavoor"],
+        "Vatakara": ["Chorode", "Kuttiady", "Vatakara"]
+      }
+    },
+    {
+      "name": "Wayanad",
+      "aliases": ["wynad", "വയനാട്"],
+      "taluks": ["Mananthavady", "Sulthan Bathery", "Vythiri"],
+      "taluk_villages": {
+        "Vythiri": ["Kalpetta", "Meppadi", "Muppainad", "Vellarimala", "Vythiri"],
+        "Mananthavady": ["Mananthavady", "Panamaram", "Thavinjal", "Thirunelly"],
+        "Sulthan Bathery": ["Ambalavayal", "Pulpally", "Sulthan Bathery"]
+      }
+    },
+    {
+      "name": "Kannur",
+      "aliases": ["cannanore", "കണ്ണൂർ"],
+      "taluks": ["Iritty", "Kannur", "Payyanur", "Taliparamba", "Thalassery"],
+      "taluk_villages": {
+        "Iritty": ["Aralam", "Iritty", "Kelakam", "Kottiyoor"],
+        "Taliparamba": ["Alakode", "Sreekandapuram", "Taliparamba"],
+        "Kannur": ["Azhikode", "Chirakkal", "Kannur"]
+      }
+    },
+    {
+      "name": "Kasaragod",
+      "aliases": ["kasargod", "kasaragode", "കാസർഗോഡ്", "കാസർകോട്"],
+      "taluks": ["Hosdurg", "Kasaragod", "Manjeshwaram", "Vellarikundu"],
+      "taluk_villages": {
+        "Hosdurg": ["Hosdurg", "Kanhangad", "Nileshwar"],
+        "Kasaragod": ["Chengala", "Kasaragod", "Mogral Puthur"],
+        "Vellarikundu": ["Chittarikkal", "Maloth", "Vellarikundu"]
+      }
+    }
+  ]
+}
