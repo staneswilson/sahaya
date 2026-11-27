@@ -1,8 +1,10 @@
 "use client";
 
-import { FormEvent, ReactNode, useState } from "react";
+import Link from "next/link";
+import { FormEvent, ReactNode, useEffect, useState } from "react";
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
+const TOKEN_KEY = "sahaya_user_token";
 
 type Citation = {
   n: number;
@@ -15,6 +17,13 @@ type Citation = {
   retrieved_at?: string | null;
 };
 
+type AgentStep = {
+  agent: string;
+  duration_ms: number;
+  status: string;
+  output_summary: Record<string, unknown>;
+};
+
 type AskResponse = {
   lang: "en" | "ml";
   answer: string;
@@ -23,6 +32,9 @@ type AskResponse = {
   disclaimer: string;
   tools_used: string[];
   timings_ms: Record<string, number>;
+  consent_prompt?: string | null;
+  memory_deleted?: boolean;
+  trace?: AgentStep[] | null;
 };
 
 const EXAMPLES = [
@@ -51,6 +63,25 @@ export default function Home() {
   const [result, setResult] = useState<AskResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [userToken, setUserToken] = useState<string | null>(null);
+  const [showTrace, setShowTrace] = useState(false);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem(TOKEN_KEY);
+    if (saved) {
+      setUserToken(saved);
+      return;
+    }
+    fetch(`${API_URL}/session`, { method: "POST" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.user_token) {
+          window.localStorage.setItem(TOKEN_KEY, d.user_token);
+          setUserToken(d.user_token);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   async function ask(e: FormEvent) {
     e.preventDefault();
@@ -59,10 +90,12 @@ export default function Home() {
     setError(null);
     setResult(null);
     try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (userToken) headers["X-Sahaya-User-Token"] = userToken;
       const res = await fetch(`${API_URL}/ask`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question }),
+        headers,
+        body: JSON.stringify({ question, include_trace: showTrace }),
       });
       if (!res.ok) throw new Error(`The service answered ${res.status}. Please try again.`);
       setResult(await res.json());
@@ -73,12 +106,30 @@ export default function Home() {
     }
   }
 
+  async function respondConsent(consented: boolean) {
+    if (!userToken) return;
+    await fetch(`${API_URL}/memory/consent`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Sahaya-User-Token": userToken,
+      },
+      body: JSON.stringify({ consented }),
+    });
+    setResult((prev) => (prev ? { ...prev, consent_prompt: null } : prev));
+  }
+
   const cited = new Set(result?.citations.map((c) => c.n) ?? []);
 
   return (
     <main>
       <header>
-        <h1>Sahaya</h1>
+        <div className="dash-header">
+          <h1>Sahaya</h1>
+          <Link href="/dashboard" className="nav-link">
+            Volunteer Dashboard →
+          </Link>
+        </div>
         <p className="tagline">
           Disaster guidance for Kerala from official sources, in Malayalam or English.
         </p>
@@ -95,12 +146,20 @@ export default function Home() {
           value={question}
           maxLength={1000}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="e.g. What should I do before a flood?"
+          placeholder="e.g. What should I do before a flood? (type /forget to erase remembered preferences)"
         />
         <div className="row">
           <button type="submit" disabled={loading || question.trim().length < 2}>
             {loading ? "Checking sources…" : "Ask"}
           </button>
+          <label className="trace-toggle">
+            <input
+              type="checkbox"
+              checked={showTrace}
+              onChange={(e) => setShowTrace(e.target.checked)}
+            />
+            Show agent trace
+          </label>
           <div className="examples">
             {EXAMPLES.map((ex) => (
               <button type="button" key={ex} className="example" onClick={() => setQuestion(ex)}>
@@ -119,6 +178,20 @@ export default function Home() {
 
       {result && (
         <section className="answer" lang={result.lang} aria-live="polite">
+          {result.consent_prompt && (
+            <div className="consent-box">
+              <span>{result.consent_prompt}</span>
+              <div className="consent-buttons">
+                <button type="button" className="example" onClick={() => void respondConsent(true)}>
+                  Yes, remember
+                </button>
+                <button type="button" className="example" onClick={() => void respondConsent(false)}>
+                  No thanks
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className={result.refused ? "body refused" : "body"}>
             {result.answer.split("\n").map((line, i) => (
               <p key={i}>{withCitationLinks(line, cited)}</p>
@@ -150,6 +223,20 @@ export default function Home() {
                 </li>
               ))}
             </ol>
+          )}
+
+          {result.trace && result.trace.length > 0 && (
+            <details className="trace-panel" open>
+              <summary>Agent execution trace</summary>
+              <ul>
+                {result.trace.map((step, i) => (
+                  <li key={i}>
+                    <strong>{step.agent}</strong> ({step.status}, {step.duration_ms} ms) —{" "}
+                    <code>{JSON.stringify(step.output_summary)}</code>
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
 
           <p className="disclaimer">{result.disclaimer}</p>
