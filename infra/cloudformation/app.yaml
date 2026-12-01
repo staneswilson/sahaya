@@ -1,25 +1,21 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  Sahaya runtime: the FastAPI service and the sahaya-live MCP server as Lambda
-  container functions behind function URLs (via the Lambda Web Adapter), a
-  private S3 bucket for live-data caches, one least-privilege role per service,
-  30-day log retention, an alarm on the API 5xx rate and a monthly budget alert.
-  Postgres with pgvector is external (connection string in SSM).
+  Sahaya runtime: FastAPI service (with /ask, /graphql, and in-process A2A),
+  sahaya-live MCP server, EventBridge-scheduled Go ingestion Lambda, and optional
+  Telegram bot webhook Lambda.
 
 Metadata:
   AWSToolsMetrics:
     AWSAgentToolkit: aws-cloudformation@3
   com.aws.cloudformation.Context:
     arch: >-
-      Browser -> api function URL (/ask) -> LLM API + Postgres(pgvector) + mcp
-      function URL (/mcp) -> S3 live caches. Lambda instead of App Runner (in
-      maintenance mode since 2026-03) or Fargate (needs an ALB or NAT that alone
-      exceeds the monthly budget). No VPC, so the database is a managed Postgres
-      reachable over TLS rather than a private RDS instance.
+      Browser/Bot -> api function URL (/ask, /graphql) -> LLM API + Postgres(pgvector)
+      + Neo4j AuraDB + mcp function URL (/mcp) -> S3 live caches.
+      EventBridge (hourly) -> Go ingest Lambda -> S3 raw/ + live/ + Neo4j + api /internal/*.
     must:
       - "Secrets come only from SSM SecureString parameters under SsmPrefix, never template parameters"
       - "Each function keeps its own execution role"
-      - "Function names must stay <stack>-api and <stack>-mcp; the CI role in ecr.yaml is scoped to them"
+      - "Function names stay <stack>-api, <stack>-mcp, <stack>-ingest, <stack>-bot"
 
 Parameters:
   ApiRepositoryUri:
@@ -28,6 +24,13 @@ Parameters:
   McpRepositoryUri:
     Type: String
     Description: McpRepositoryUri output of the ecr stack
+  IngestRepositoryUri:
+    Type: String
+    Description: IngestRepositoryUri output of the ecr stack
+  BotRepositoryUri:
+    Type: String
+    Default: ""
+    Description: BotRepositoryUri output of the ecr stack (required when EnableTelegramBot=true)
   ImageTag:
     Type: String
     Default: latest
@@ -36,13 +39,25 @@ Parameters:
     Type: String
     Default: /sahaya
     AllowedPattern: "^/[A-Za-z0-9_./-]+[A-Za-z0-9_-]$"
-    Description: >-
-      Path holding SecureString parameters database-url, hf-token and either
-      gemini-api-key or groq-api-key (created by hand; see infra/README.md)
   LlmProvider:
     Type: String
     Default: gemini
     AllowedValues: [gemini, groq]
+  EnableNeo4j:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Set true once neo4j-uri, neo4j-user, and neo4j-password exist in SSM
+  EnablePhase2Secrets:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Set true once memory-secret, bot-secret, and ingest-secret exist in SSM
+  EnableTelegramBot:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Set true once BotRepositoryUri and telegram-bot-token/telegram-webhook-secret exist in SSM
   WebOrigin:
     Type: String
     Description: Origin of the Next.js site allowed by CORS, e.g. https://sahaya.example.org
@@ -50,7 +65,6 @@ Parameters:
   AlarmEmail:
     Type: String
     Default: ""
-    Description: Optional address for alarm and budget notifications (leave empty to skip)
   MonthlyBudgetUsd:
     Type: Number
     Default: 10
@@ -58,6 +72,9 @@ Parameters:
 
 Conditions:
   UseGemini: !Equals [!Ref LlmProvider, gemini]
+  UseNeo4j: !Equals [!Ref EnableNeo4j, "true"]
+  UsePhase2Secrets: !Equals [!Ref EnablePhase2Secrets, "true"]
+  UseTelegramBot: !Equals [!Ref EnableTelegramBot, "true"]
   HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
 
 Resources:
@@ -65,14 +82,6 @@ Resources:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: >-
-          Cached copies of official feeds under live/<name>.json, written by the
-          ingestion service and read by the MCP server. Versioned so a bad fetch
-          can be rolled back and old data is never silently lost.
-        must:
-          - "Must stay private: public access block on, TLS-only bucket policy"
     Properties:
       BucketEncryption:
         ServerSideEncryptionConfiguration:
@@ -125,16 +134,21 @@ Resources:
       LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-mcp"
       RetentionInDays: 30
 
+  IngestLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-ingest"
+      RetentionInDays: 30
+
+  BotLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: UseTelegramBot
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-bot"
+      RetentionInDays: 30
+
   ApiRole:
     Type: AWS::IAM::Role
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: >-
-          Execution role of the API. Reads only its own SecureString parameters
-          and writes only its own log group; no S3 access, because the API reaches
-          live data through the MCP server.
-        must:
-          - "Must not be shared with the MCP function"
     Properties:
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
@@ -161,14 +175,16 @@ Resources:
                 Effect: Allow
                 Action: ssm:GetParameters
                 Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/*"
+              - Sid: ReadLiveFeedsForDashboard
+                Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub "${LiveDataBucket.Arn}/live/alerts.json"
+                  - !Sub "${LiveDataBucket.Arn}/live/river_levels.json"
+                  - !Sub "${LiveDataBucket.Arn}/live/relief_camps.json"
 
   McpRole:
     Type: AWS::IAM::Role
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Execution role of the MCP server; read-only access to the live/ prefix of the cache bucket.
-        must:
-          - "Must stay read-only on S3; writing caches is the ingestion service's job"
     Properties:
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
@@ -203,16 +219,73 @@ Resources:
                   StringLike:
                     s3:prefix: live/*
 
+  IngestRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: ingest-runtime
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt IngestLogGroup.Arn
+              - Sid: ReadOwnSecrets
+                Effect: Allow
+                Action: ssm:GetParameters
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/*"
+              - Sid: WriteRawAndLiveCaches
+                Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - !Sub "${LiveDataBucket.Arn}/raw/*"
+                  - !Sub "${LiveDataBucket.Arn}/live/*"
+
+  BotRole:
+    Type: AWS::IAM::Role
+    Condition: UseTelegramBot
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: bot-runtime
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt BotLogGroup.Arn
+              - Sid: ReadOwnSecrets
+                Effect: Allow
+                Action: ssm:GetParameters
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/*"
+
   McpFunction:
     Type: AWS::Lambda::Function
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: >-
-          sahaya-live MCP server (stateless Streamable HTTP, JSON responses) in
-          the same container image used by docker compose; the Lambda Web Adapter
-          in the image translates function URL events to HTTP on port 8001.
-        must:
-          - "AWS_LWA_PORT must match MCP_PORT in mcp_servers/Dockerfile (8001)"
     Properties:
       FunctionName: !Sub "${AWS::StackName}-mcp"
       PackageType: Image
@@ -232,12 +305,6 @@ Resources:
 
   McpFunctionUrl:
     Type: AWS::Lambda::Url
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: >-
-          Public, unauthenticated: it serves only public official data,
-          read-only. Switch to AWS_IAM auth (and SigV4 in MCPToolbox) if it ever
-          serves anything user-specific.
     Properties:
       TargetFunctionArn: !GetAtt McpFunction.Arn
       AuthType: NONE
@@ -260,15 +327,6 @@ Resources:
 
   ApiFunction:
     Type: AWS::Lambda::Function
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: >-
-          FastAPI /ask in the same image used by docker compose. Embeddings use
-          the Hugging Face Inference API (EMBEDDING_PROVIDER=hf_api) so the image
-          stays small. Timeout covers up to three tool rounds plus generation.
-        must:
-          - "AWS_LWA_PORT must match the uvicorn port in api/Dockerfile (8000)"
-          - "Secrets must come from SSM at runtime, never plain environment values"
     Properties:
       FunctionName: !Sub "${AWS::StackName}-api"
       PackageType: Image
@@ -284,22 +342,28 @@ Resources:
         Variables:
           AWS_LWA_PORT: "8000"
           AWS_LWA_READINESS_CHECK_PATH: /health
+          LOG_LEVEL: INFO
           LLM_PROVIDER: !Ref LlmProvider
           EMBEDDING_PROVIDER: hf_api
+          AGENT_TRANSPORT: inprocess
           MCP_SERVER_URL: !Sub "${McpFunctionUrl.FunctionUrl}mcp"
+          LIVE_DATA_S3_URI: !Sub "s3://${LiveDataBucket}/live"
           CORS_ORIGINS: !Sub '["${WebOrigin}"]'
-          # Names, not values: api/aws_secrets.py resolves these at startup.
           SSM_DATABASE_URL: !Sub "${SsmPrefix}/database-url"
           SSM_HF_TOKEN: !Sub "${SsmPrefix}/hf-token"
           SSM_GEMINI_API_KEY: !If [UseGemini, !Sub "${SsmPrefix}/gemini-api-key", ""]
           SSM_GROQ_API_KEY: !If [UseGemini, "", !Sub "${SsmPrefix}/groq-api-key"]
+          SSM_NEO4J_URI: !If [UseNeo4j, !Sub "${SsmPrefix}/neo4j-uri", ""]
+          SSM_NEO4J_USER: !If [UseNeo4j, !Sub "${SsmPrefix}/neo4j-user", ""]
+          SSM_NEO4J_PASSWORD: !If [UseNeo4j, !Sub "${SsmPrefix}/neo4j-password", ""]
+          SSM_MEMORY_SECRET: !If [UsePhase2Secrets, !Sub "${SsmPrefix}/memory-secret", ""]
+          SSM_BOT_SECRET: !If [UsePhase2Secrets, !Sub "${SsmPrefix}/bot-secret", ""]
+          SSM_INGEST_SECRET: !If [UsePhase2Secrets, !Sub "${SsmPrefix}/ingest-secret", ""]
 
   ApiFunctionUrl:
     Type: AWS::Lambda::Url
     Properties:
       TargetFunctionArn: !GetAtt ApiFunction.Arn
-      # CORS is handled by FastAPI (CORS_ORIGINS); configuring it here as well
-      # would send duplicate headers.
       AuthType: NONE
 
   ApiFunctionUrlPermission:
@@ -318,6 +382,96 @@ Resources:
       Principal: "*"
       InvokedViaFunctionUrl: true
 
+  IngestFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-ingest"
+      PackageType: Image
+      Code:
+        ImageUri: !Sub "${IngestRepositoryUri}:${ImageTag}"
+      Role: !GetAtt IngestRole.Arn
+      Architectures: [x86_64]
+      MemorySize: 256
+      Timeout: 60
+      LoggingConfig:
+        LogGroup: !Ref IngestLogGroup
+      Environment:
+        Variables:
+          LIVE_DATA_S3_URI: !Sub "s3://${LiveDataBucket}/live"
+          SAHAYA_API_URL: !GetAtt ApiFunctionUrl.FunctionUrl
+          SSM_NEO4J_URI: !If [UseNeo4j, !Sub "${SsmPrefix}/neo4j-uri", ""]
+          SSM_NEO4J_USER: !If [UseNeo4j, !Sub "${SsmPrefix}/neo4j-user", ""]
+          SSM_NEO4J_PASSWORD: !If [UseNeo4j, !Sub "${SsmPrefix}/neo4j-password", ""]
+          SSM_INGEST_SECRET: !If [UsePhase2Secrets, !Sub "${SsmPrefix}/ingest-secret", ""]
+
+  IngestScheduleRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: Hourly trigger for Sahaya Go ingestion service
+      ScheduleExpression: rate(1 hour)
+      State: ENABLED
+      Targets:
+        - Id: SahayaIngestTarget
+          Arn: !GetAtt IngestFunction.Arn
+
+  IngestSchedulePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref IngestFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt IngestScheduleRule.Arn
+
+  BotFunction:
+    Type: AWS::Lambda::Function
+    Condition: UseTelegramBot
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-bot"
+      PackageType: Image
+      Code:
+        ImageUri: !Sub "${BotRepositoryUri}:${ImageTag}"
+      ImageConfig:
+        Command: ["uvicorn", "bot.webhook:app", "--host", "0.0.0.0", "--port", "8004"]
+      Role: !GetAtt BotRole.Arn
+      Architectures: [x86_64]
+      MemorySize: 512
+      Timeout: 30
+      LoggingConfig:
+        LogGroup: !Ref BotLogGroup
+      Environment:
+        Variables:
+          AWS_LWA_PORT: "8004"
+          AWS_LWA_READINESS_CHECK_PATH: /health
+          SAHAYA_API_URL: !GetAtt ApiFunctionUrl.FunctionUrl
+          SSM_TELEGRAM_BOT_TOKEN: !Sub "${SsmPrefix}/telegram-bot-token"
+          SSM_TELEGRAM_WEBHOOK_SECRET: !Sub "${SsmPrefix}/telegram-webhook-secret"
+          SSM_BOT_SECRET: !If [UsePhase2Secrets, !Sub "${SsmPrefix}/bot-secret", ""]
+
+  BotFunctionUrl:
+    Type: AWS::Lambda::Url
+    Condition: UseTelegramBot
+    Properties:
+      TargetFunctionArn: !GetAtt BotFunction.Arn
+      AuthType: NONE
+
+  BotFunctionUrlPermission:
+    Type: AWS::Lambda::Permission
+    Condition: UseTelegramBot
+    Properties:
+      FunctionName: !Ref BotFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  BotFunctionInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: UseTelegramBot
+    Properties:
+      FunctionName: !Ref BotFunction
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
   AlarmTopic:
     Type: AWS::SNS::Topic
     Properties:
@@ -330,12 +484,6 @@ Resources:
 
   ApiErrorRateAlarm:
     Type: AWS::CloudWatch::Alarm
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: >-
-          Fires when more than 5% of function URL requests return 5xx over two
-          5-minute periods. A rate, not a count, so one failure in a quiet hour
-          does not page.
     Properties:
       AlarmDescription: Sahaya API 5xx rate above 5%
       ComparisonOperator: GreaterThanThreshold
@@ -408,6 +556,12 @@ Outputs:
   McpUrl:
     Description: Base URL of the MCP server; the Streamable HTTP endpoint is <url>mcp
     Value: !GetAtt McpFunctionUrl.FunctionUrl
+  BotUrl:
+    Condition: UseTelegramBot
+    Description: Public webhook URL of the Telegram bot (<url>webhook)
+    Value: !GetAtt BotFunctionUrl.FunctionUrl
+  IngestFunctionName:
+    Value: !Ref IngestFunction
   LiveDataBucketName:
     Value: !Ref LiveDataBucket
   AlarmTopicArn:

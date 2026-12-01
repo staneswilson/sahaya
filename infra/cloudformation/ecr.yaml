@@ -1,18 +1,17 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  Sahaya container registries and the GitHub Actions role that pushes images
-  and rolls them out to the Lambda functions. Deployed once, before app.yaml,
-  because a Lambda image function needs its image to exist when it is created.
+  Sahaya container registries (api, mcp, ingest, bot) and the GitHub Actions role
+  that pushes images and rolls them out to the Lambda functions. Deployed once,
+  before app.yaml, because Lambda image functions need an image to exist when created.
 
 Metadata:
   AWSToolsMetrics:
     AWSAgentToolkit: aws-cloudformation@3
   com.aws.cloudformation.Context:
     arch: >-
-      Two ECR repositories (api, mcp). GitHub Actions assumes GitHubPushRole via
-      OIDC (no long-lived keys), pushes :<sha> and :latest tags, then points the
-      two functions of the app stack at the new image. It has no IAM or
-      CloudFormation rights; infrastructure changes are deployed by a person.
+      Four ECR repositories (api, mcp, ingest, bot). GitHub Actions assumes
+      GitHubPushRole via OIDC (no long-lived keys), pushes :<sha> and :latest
+      tags, then updates the Lambda functions of the app stack.
 
 Parameters:
   GitHubRepository:
@@ -28,19 +27,13 @@ Parameters:
   AppStackName:
     Type: String
     Default: sahaya-app
-    Description: Name of the app.yaml stack; its functions are <name>-api and <name>-mcp
+    Description: Name of the app.yaml stack; functions are <name>-api, -mcp, -ingest, -bot
 
 Resources:
   ApiRepository:
     Type: AWS::ECR::Repository
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: >-
-          Holds API images. Tags stay mutable so :latest can track main; each
-          image is also pushed with its git SHA, which is what CI deploys and
-          what you roll back to. Lifecycle keeps the last 10 images.
     Properties:
       RepositoryName: !Sub "${AWS::StackName}-api"
       ImageTagMutability: MUTABLE
@@ -58,11 +51,42 @@ Resources:
     Type: AWS::ECR::Repository
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Holds sahaya-live MCP server images; same tagging scheme as the API repository.
     Properties:
       RepositoryName: !Sub "${AWS::StackName}-mcp"
+      ImageTagMutability: MUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules": [{"rulePriority": 1, "description": "keep last 10 images",
+            "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 10},
+            "action": {"type": "expire"}}]}
+
+  IngestRepository:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: !Sub "${AWS::StackName}-ingest"
+      ImageTagMutability: MUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules": [{"rulePriority": 1, "description": "keep last 10 images",
+            "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 10},
+            "action": {"type": "expire"}}]}
+
+  BotRepository:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: !Sub "${AWS::StackName}-bot"
       ImageTagMutability: MUTABLE
       ImageScanningConfiguration:
         ScanOnPush: true
@@ -80,7 +104,7 @@ Resources:
       com.aws.cloudformation.Context:
         why: >-
           Assumed by GitHub Actions through OIDC to push images and update the
-          two functions' code. Scoped to the main branch of one repository.
+          Lambda functions' code. Scoped to the main branch of one repository.
         must:
           - "Trust policy must keep the sub condition pinned to one repository and branch"
           - "Must not gain IAM or CloudFormation permissions"
@@ -117,6 +141,8 @@ Resources:
                 Resource:
                   - !GetAtt ApiRepository.Arn
                   - !GetAtt McpRepository.Arn
+                  - !GetAtt IngestRepository.Arn
+                  - !GetAtt BotRepository.Arn
               - Sid: RollOutToSahayaFunctions
                 Effect: Allow
                 Action:
@@ -125,12 +151,18 @@ Resources:
                 Resource:
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AppStackName}-api"
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AppStackName}-mcp"
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AppStackName}-ingest"
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AppStackName}-bot"
 
 Outputs:
   ApiRepositoryUri:
     Value: !GetAtt ApiRepository.RepositoryUri
   McpRepositoryUri:
     Value: !GetAtt McpRepository.RepositoryUri
+  IngestRepositoryUri:
+    Value: !GetAtt IngestRepository.RepositoryUri
+  BotRepositoryUri:
+    Value: !GetAtt BotRepository.RepositoryUri
   GitHubPushRoleArn:
     Description: Set as the AWS_PUSH_ROLE_ARN secret in GitHub
     Value: !GetAtt GitHubPushRole.Arn

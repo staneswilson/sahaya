@@ -50,10 +50,19 @@ and HF-hosted vectors are interchangeable).
 3. **Secrets** as SSM SecureString parameters (type them; never commit them):
 
    ```bash
+   # Core secrets:
    aws ssm put-parameter --name /sahaya/database-url   --type SecureString --value '...'
    aws ssm put-parameter --name /sahaya/hf-token       --type SecureString --value '...'
    aws ssm put-parameter --name /sahaya/gemini-api-key --type SecureString --value '...'
    # or /sahaya/groq-api-key with LlmProvider=groq
+
+   # Optional Phase 2 secrets (pass EnableNeo4j=true and/or EnablePhase2Secrets=true):
+   aws ssm put-parameter --name /sahaya/neo4j-uri      --type SecureString --value '...'
+   aws ssm put-parameter --name /sahaya/neo4j-user     --type SecureString --value 'neo4j'
+   aws ssm put-parameter --name /sahaya/neo4j-password --type SecureString --value '...'
+   aws ssm put-parameter --name /sahaya/memory-secret  --type SecureString --value '...'
+   aws ssm put-parameter --name /sahaya/bot-secret     --type SecureString --value '...'
+   aws ssm put-parameter --name /sahaya/ingest-secret  --type SecureString --value '...'
    ```
 
 4. **Registries and CI role:**

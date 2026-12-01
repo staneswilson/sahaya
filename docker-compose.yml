@@ -15,6 +15,49 @@ services:
       timeout: 3s
       retries: 10
 
+  mcp:
+    build:
+      context: .
+      dockerfile: mcp_servers/Dockerfile
+    volumes:
+      - ./data/live:/app/data/live:ro
+    ports:
+      - "127.0.0.1:8001:8001"
+
+  retrieval:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    command: ["uvicorn", "api.agents.retrieval_app:app", "--host", "0.0.0.0", "--port", "8002"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://sahaya:${POSTGRES_PASSWORD:-sahaya-local-only}@db:5432/sahaya
+      RETRIEVAL_A2A_PUBLIC_URL: http://retrieval:8002
+    ports:
+      - "127.0.0.1:8002:8002"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  live-data:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    command: ["uvicorn", "api.agents.live_data_app:app", "--host", "0.0.0.0", "--port", "8003"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MCP_SERVER_URL: http://mcp:8001/mcp
+      LIVE_DATA_A2A_PUBLIC_URL: http://live-data:8003
+    ports:
+      - "127.0.0.1:8003:8003"
+    depends_on:
+      mcp:
+        condition: service_started
+
   api:
     build:
       context: .
@@ -25,6 +68,11 @@ services:
     environment:
       DATABASE_URL: postgresql://sahaya:${POSTGRES_PASSWORD:-sahaya-local-only}@db:5432/sahaya
       MCP_SERVER_URL: http://mcp:8001/mcp
+      AGENT_TRANSPORT: a2a
+      RETRIEVAL_A2A_URL: http://retrieval:8002
+      LIVE_DATA_A2A_URL: http://live-data:8003
+    volumes:
+      - ./data/live:/app/data/live:ro
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -32,16 +80,40 @@ services:
         condition: service_healthy
       mcp:
         condition: service_started
+      retrieval:
+        condition: service_started
+      live-data:
+        condition: service_started
 
-  mcp:
+  ingest:
     build:
       context: .
-      dockerfile: mcp_servers/Dockerfile
+      dockerfile: ingest/Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      RAW_DATA_DIR: /app/data/raw
+      LIVE_DATA_DIR: /app/data/live
+      LIVE_FEEDS_CONFIG: /app/data/live_sources.json
+      KERALA_ADMIN_JSON: /app/data/kerala_admin.json
+      SAHAYA_API_URL: http://api:8000
     volumes:
-      # The fetchers (phase 2) write here; until then the tools report "unavailable".
-      - ./data/live:/app/data/live:ro
-    ports:
-      - "127.0.0.1:8001:8001"
+      - ./data:/app/data
+
+  bot:
+    build:
+      context: .
+      dockerfile: bot/Dockerfile
+    profiles: ["bot"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SAHAYA_API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_started
 
 volumes:
   pgdata:
