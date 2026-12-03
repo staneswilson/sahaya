@@ -1,7 +1,9 @@
 name: deploy
 
-# Manual for now; phase 2 (week 8) switches this to run on every merge to main.
+# Deploys automatically on merge to main after verification passes (or manually via workflow_dispatch).
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -17,9 +19,37 @@ env:
   APP_STACK: ${{ vars.APP_STACK_NAME || 'sahaya-app' }}
   API_REPO: ${{ vars.ECR_API_REPOSITORY_URI }}
   MCP_REPO: ${{ vars.ECR_MCP_REPOSITORY_URI }}
+  INGEST_REPO: ${{ vars.ECR_INGEST_REPOSITORY_URI }}
+  BOT_REPO: ${{ vars.ECR_BOT_REPOSITORY_URI }}
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run pytest -q --cov=api --cov-fail-under=70
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - run: cd ingest && go test ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: cd web && npm ci && npm run typecheck && npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+      - run: uvx cfn-lint infra/cloudformation/*.yaml
+
   deploy:
+    needs: verify
+    if: ${{ vars.ECR_API_REPOSITORY_URI != '' && secrets.AWS_PUSH_ROLE_ARN != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,8 +64,12 @@ jobs:
       - name: Build and push images
         run: |
           set -euo pipefail
-          for svc in api mcp; do
-            if [ "$svc" = api ]; then repo="$API_REPO"; file=api/Dockerfile; else repo="$MCP_REPO"; file=mcp_servers/Dockerfile; fi
+          for svc in api mcp ingest bot; do
+            if [ "$svc" = api ]; then repo="$API_REPO"; file=api/Dockerfile;
+            elif [ "$svc" = mcp ]; then repo="$MCP_REPO"; file=mcp_servers/Dockerfile;
+            elif [ "$svc" = ingest ]; then repo="$INGEST_REPO"; file=ingest/Dockerfile;
+            else repo="$BOT_REPO"; file=bot/Dockerfile; fi
+            if [ -z "$repo" ]; then continue; fi
             docker build --platform linux/amd64 -f "$file" -t "$repo:$GITHUB_SHA" -t "$repo:latest" .
             docker push "$repo:$GITHUB_SHA"
             docker push "$repo:latest"
@@ -44,8 +78,12 @@ jobs:
       - name: Roll out to Lambda
         run: |
           set -euo pipefail
-          for svc in mcp api; do
-            if [ "$svc" = api ]; then repo="$API_REPO"; else repo="$MCP_REPO"; fi
+          for svc in mcp api ingest bot; do
+            if [ "$svc" = api ]; then repo="$API_REPO";
+            elif [ "$svc" = mcp ]; then repo="$MCP_REPO";
+            elif [ "$svc" = ingest ]; then repo="$INGEST_REPO";
+            else repo="$BOT_REPO"; fi
+            if [ -z "$repo" ]; then continue; fi
             aws lambda update-function-code \
               --function-name "$APP_STACK-$svc" \
               --image-uri "$repo:$GITHUB_SHA" > /dev/null

@@ -34,8 +34,24 @@ jobs:
         run: |
           uv run ruff check .
           uv run ruff format --check .
-      - name: Test
-        run: uv run pytest -q
+      - name: Test with coverage
+        run: uv run pytest -q --cov=api --cov-report=term-missing --cov-fail-under=70
+
+  ingest:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ingest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Go vet and test
+        run: |
+          go vet ./...
+          go test -race ./...
+          go build ./cmd/ingest
 
   web:
     runs-on: ubuntu-latest
