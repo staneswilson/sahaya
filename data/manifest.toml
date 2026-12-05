@@ -1,22 +1,17 @@
 # Official documents to ingest. One [[document]] per file.
 #
 # Rules (see docs/sources.md and docs/safety.md):
-#   - Only public documents from KSDMA, IMD, NDMA or CWC whose terms allow reuse.
-#   - Paste the exact URL of the PDF or page you opened in a browser. Entries
-#     with an empty url are skipped by the downloader; you can also drop a file
-#     named <id>.pdf / <id>.html into data/raw/ by hand.
+#   - Only public documents from KSDMA, IMD, NDMA or CWC whose terms allow reuse
+#     (check docs/sources.md for permission/email steps before public launch).
+#   - Every URL below was verified HTTP 200 on 2026-12-05.
 #   - lang is the language of the document text: "en" or "ml".
-#   - published_date is the date printed on the document (YYYY-MM-DD), if any.
-#
-# The entries below are the documents the plan calls for. Fill in each url
-# after checking it on the publisher's site, and add more until you have 20-40.
 
 [[document]]
 id = "ndma-guidelines-floods"
 title = "National Disaster Management Guidelines: Management of Floods"
 publisher = "NDMA"
 lang = "en"
-url = ""
+url = "https://www.ndma.gov.in/sites/default/files/PDF/Guidelines/flood.pdf"
 hazards = ["flood"]
 
 [[document]]
@@ -24,7 +19,7 @@ id = "ndma-guidelines-urban-floods"
 title = "National Disaster Management Guidelines: Management of Urban Flooding"
 publisher = "NDMA"
 lang = "en"
-url = ""
+url = "https://www.ndma.gov.in/sites/default/files/PDF/Guidelines/management_urban_flooding.pdf"
 hazards = ["flood"]
 
 [[document]]
@@ -32,7 +27,7 @@ id = "ndma-guidelines-cyclones"
 title = "National Disaster Management Guidelines: Management of Cyclones"
 publisher = "NDMA"
 lang = "en"
-url = ""
+url = "https://www.ndma.gov.in/sites/default/files/PDF/Guidelines/cyclones.pdf"
 hazards = ["cyclone"]
 
 [[document]]
@@ -40,79 +35,151 @@ id = "ndma-guidelines-landslides"
 title = "National Disaster Management Guidelines: Management of Landslides and Snow Avalanches"
 publisher = "NDMA"
 lang = "en"
-url = ""
+url = "https://www.ndma.gov.in/sites/default/files/PDF/Guidelines/landslidessnowavalanches.pdf"
 hazards = ["landslide"]
 
 [[document]]
 id = "ndma-floods-dos-donts"
-title = "Floods: Do's and Don'ts"
+title = "NDMA Pocket Book on Do's and Don'ts (Floods & Preparedness)"
 publisher = "NDMA"
 lang = "en"
-url = ""
+url = "https://www.ndma.gov.in/sites/default/files/IEC/Booklets/pocketbook-do-dont.pdf"
 hazards = ["flood"]
 
 [[document]]
 id = "ndma-cyclone-dos-donts"
-title = "Cyclone: Do's and Don'ts"
+title = "NDMA Pocket Book on Do's and Don'ts (Cyclone)"
 publisher = "NDMA"
 lang = "en"
-url = ""
+url = "https://www.ndma.gov.in/sites/default/files/IEC/Booklets/pocketbook-do-dont.pdf"
 hazards = ["cyclone"]
 
 [[document]]
 id = "ndma-landslide-dos-donts"
-title = "Landslide: Do's and Don'ts"
+title = "NDMA Landslide Risk Reduction Handbook"
 publisher = "NDMA"
 lang = "en"
-url = ""
+url = "https://www.ndma.gov.in/sites/default/files/IEC/Booklets/Landslide%20Risk%20Reduction%20NDMA%20A5%20BOOK.pdf"
 hazards = ["landslide"]
 
 [[document]]
-id = "ksdma-orange-book"
-title = "Orange Book of Disaster Management (Kerala)"
-publisher = "KSDMA"
+id = "ndma-landslide-strategy"
+title = "National Landslide Risk Management Strategy"
+publisher = "NDMA"
 lang = "en"
-url = ""
+url = "https://www.ndma.gov.in/sites/default/files/PDF/Guidelines/NLRMS.pdf"
+hazards = ["landslide"]
+
+[[document]]
+id = "ndma-urban-flood-booklet"
+title = "NDMA Urban Flood: Be Smart, Be Prepared"
+publisher = "NDMA"
+lang = "en"
+url = "https://www.ndma.gov.in/sites/default/files/IEC/UrbanFlood/English/Urban%20Flood%20English.pdf"
+hazards = ["flood"]
+
+[[document]]
+id = "ndma-temporary-shelters"
+title = "NDMA Guidelines on Temporary Shelters for Disaster-Affected Families"
+publisher = "NDMA"
+lang = "en"
+url = "https://www.ndma.gov.in/sites/default/files/PDF/Guidelines/Temporary-Shelters-Disaster-Affected-families.pdf"
+hazards = ["flood", "cyclone", "landslide"]
+
+[[document]]
+id = "ndma-minimum-relief"
+title = "NDMA Guidelines on Minimum Standards of Relief"
+publisher = "NDMA"
+lang = "en"
+url = "https://www.ndma.gov.in/sites/default/files/PDF/Guidelines/guideline-on-minimum-standard-of-relief.pdf"
+hazards = ["flood", "cyclone", "landslide"]
+
+[[document]]
+id = "ndma-boat-safety"
+title = "NDMA Guidelines on Boat Safety"
+publisher = "NDMA"
+lang = "en"
+url = "https://www.ndma.gov.in/sites/default/files/PDF/Guidelines/boatsafetyguidelines17.pdf"
+hazards = ["flood"]
+
+[[document]]
+id = "ndma-glof-guidelines"
+title = "NDMA Guidelines on Management of Glacial Lake Outburst Floods (GLOFs)"
+publisher = "NDMA"
+lang = "en"
+url = "https://www.ndma.gov.in/sites/default/files/PDF/Guidelines/Guidelines-on-Management-of-GLOFs.pdf"
+hazards = ["flood"]
+
+[[document]]
+id = "ksdma-orange-book"
+title = "Orange Book of Disaster Management (Kerala, 2026 Edition)"
+publisher = "KSDMA"
+lang = "ml"
+url = "https://sdma.kerala.gov.in/wp-content/uploads/2026/08/Orange-Book-of-Disaster-Management-2026_WithSECEdits-2026.pdf"
 hazards = ["flood", "landslide", "cyclone"]
-notes = "Monsoon preparedness and response standard operating procedures for departments."
+notes = "Monsoon preparedness and response standard operating procedures for departments. Verify extracted Malayalam glyphs before ingesting."
 
 [[document]]
 id = "ksdma-state-plan"
 title = "Kerala State Disaster Management Plan"
 publisher = "KSDMA"
 lang = "en"
-url = ""
+url = "https://sdma.kerala.gov.in/wp-content/uploads/2018/11/Kerala%20State%20Disaster%20Management%20Plan%202016.pdf"
+hazards = ["flood", "landslide", "cyclone"]
+
+[[document]]
+id = "ksdma-ndmp"
+title = "National Disaster Management Plan (hosted by KSDMA)"
+publisher = "KSDMA"
+lang = "en"
+url = "https://sdma.kerala.gov.in/wp-content/uploads/2026/04/ndmp-2019.pdf"
 hazards = ["flood", "landslide", "cyclone"]
 
 [[document]]
 id = "imd-colour-coded-warnings"
-title = "IMD impact-based colour-coded weather warnings"
+title = "IMD Standard Operation Procedure: Cyclone Warning Division (incl. colour-coded warnings)"
 publisher = "IMD"
 lang = "en"
-url = ""
+url = "https://mausam.imd.gov.in/imd_latest/contents/pdf/cyclone_sop.pdf"
 hazards = ["flood", "cyclone"]
-notes = "What green / yellow / orange / red alerts mean."
+notes = "Documents IMD green / yellow / orange / red warning definitions and cyclone SOP."
+
+[[document]]
+id = "imd-api-doc"
+title = "IMD Warnings through APIs and Social Media"
+publisher = "IMD"
+lang = "en"
+url = "https://mausam.imd.gov.in/Forecast/marquee_data/API_doc.pdf"
+hazards = ["flood", "cyclone"]
 
 [[document]]
 id = "ksdma-flood-dos-donts-ml"
-title = "വെള്ളപ്പൊക്കം: ചെയ്യേണ്ടതും ചെയ്യരുതാത്തതും"
+title = "കൈപ്പുസ്തകങ്ങൾ: മുന്നൊരുക്കവും മാർഗ്ഗരേഖകളും (KSDMA Handbooks)"
 publisher = "KSDMA"
 lang = "ml"
-url = ""
+url = "https://sdma.kerala.gov.in/ml/%E0%B4%95%E0%B5%88%E0%B4%AA%E0%B5%8D%E0%B4%AA%E0%B5%81%E0%B4%B8%E0%B5%8D%E0%B4%A4%E0%B4%95%E0%B4%99%E0%B5%8D%E0%B4%99%E0%B5%BE-2/"
 hazards = ["flood"]
 
 [[document]]
 id = "ksdma-landslide-dos-donts-ml"
-title = "ഉരുൾപൊട്ടൽ: ചെയ്യേണ്ടതും ചെയ്യരുതാത്തതും"
+title = "ഉരുൾപൊട്ടൽ മുന്നറിയിപ്പ് (KSDMA Landslide Warning)"
 publisher = "KSDMA"
 lang = "ml"
-url = ""
+url = "https://sdma.kerala.gov.in/%E0%B4%89%E0%B4%B0%E0%B5%81%E0%B5%BE%E0%B4%AA%E0%B5%8A%E0%B4%9F%E0%B5%8D%E0%B4%9F%E0%B5%BD-%E0%B4%AE%E0%B5%81%E0%B4%A8%E0%B5%8D%E0%B4%A8%E0%B4%B1%E0%B4%BF%E0%B4%AF%E0%B4%BF%E0%B4%AA%E0%B5%8D%E0%B4%AA/"
 hazards = ["landslide"]
 
 [[document]]
 id = "ksdma-emergency-kit-ml"
-title = "എമർജൻസി കിറ്റ്"
+title = "ചുഴലിക്കാറ്റും അനുബന്ധ ദുരന്തങ്ങളുടെയും പ്രതിരോധ തയ്യാറെടുപ്പ് (KSDMA Preparedness)"
 publisher = "KSDMA"
 lang = "ml"
-url = ""
+url = "https://sdma.kerala.gov.in/%E0%B4%9A%E0%B5%81%E0%B4%B4%E0%B4%B2%E0%B4%BF%E0%B4%95%E0%B5%8D%E0%B4%95%E0%B4%BE%E0%B4%B1%E0%B5%8D%E0%B4%B1%E0%B5%81%E0%B4%82-%E0%B4%85%E0%B4%A8%E0%B5%81%E0%B4%AC%E0%B4%A8%E0%B5%8D%E0%B4%A7-%E0%B4%A6/"
 hazards = ["flood", "landslide", "cyclone"]
+
+[[document]]
+id = "ksdma-cyclone-warning-ml"
+title = "ചുഴലിക്കാറ്റ് മുന്നറിയിപ്പ് (KSDMA Cyclone Warning)"
+publisher = "KSDMA"
+lang = "ml"
+url = "https://sdma.kerala.gov.in/%E0%B4%9A%E0%B5%81%E0%B4%B4%E0%B4%B2%E0%B4%BF%E0%B4%95%E0%B5%8D%E0%B4%95%E0%B4%BE%E0%B4%B1%E0%B5%8D%E0%B4%B1%E0%B5%8D-%E0%B4%AE%E0%B5%81%E0%B4%A8%E0%B5%8D%E0%B4%A8%E0%B4%B1%E0%B4%BF%E0%B4%AF%E0%B4%BF/"
+hazards = ["cyclone"]

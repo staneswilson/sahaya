@@ -1,0 +1,26 @@
+[
+  {
+    "name": "alerts",
+    "source_name": "IMD District-wise Warnings API / KSDMA Daily Alerts",
+    "source_url": "https://sdma.kerala.gov.in/daily-alerts/",
+    "feed_url": "https://api.imd.gov.in/api/v1/districtwarning",
+    "permitted": false,
+    "notes": "Requires IMD API key via sankar.nath@imd.gov.in (returns 401 without key); see docs/sources.md."
+  },
+  {
+    "name": "relief_camps",
+    "source_name": "KSDMA Relief Camps",
+    "source_url": "https://sdma.kerala.gov.in",
+    "feed_url": "",
+    "permitted": false,
+    "notes": "Published seasonally during monsoon/emergencies; enable after confirming published endpoint & KSDMA permission."
+  },
+  {
+    "name": "river_levels",
+    "source_name": "CWC Flood Forecasting Portal",
+    "source_url": "https://ffs.india-water.gov.in/",
+    "feed_url": "",
+    "permitted": false,
+    "notes": "CWC copyright policy (https://cwc.gov.in/en/copyright-policy) requires permission before reproducing content."
+  }
+]
