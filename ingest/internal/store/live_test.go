@@ -43,3 +43,28 @@ func TestLocalWriterPreservesRawHistoryAndUpdatesLiveAtomically(t *testing.T) {
 		t.Fatalf("expected live/alerts.json to exist: %v", err)
 	}
 }
+
+func TestLocalWriterRemembersRawDigestOutsideTheSnapshotDir(t *testing.T) {
+	tmp := t.TempDir()
+	w := &LocalWriter{RawDir: filepath.Join(tmp, "raw"), LiveDir: filepath.Join(tmp, "live")}
+	ctx := context.Background()
+
+	last, err := w.LastRawDigest(ctx, "doc_x")
+	if err != nil || last != "" {
+		t.Fatalf("expected no digest yet, got %q err=%v", last, err)
+	}
+	digest := RawDigest([]byte("same bytes"))
+	if err := w.RecordRawDigest(ctx, "doc_x", digest); err != nil {
+		t.Fatal(err)
+	}
+	if last, _ := w.LastRawDigest(ctx, "doc_x"); last != digest {
+		t.Fatalf("digest not persisted: %q", last)
+	}
+	if RawDigest([]byte("same bytes")) != digest || RawDigest([]byte("other")) == digest {
+		t.Fatal("RawDigest must be deterministic and content-sensitive")
+	}
+	// Digests live under raw/.digests so snapshot directories hold only snapshots.
+	if _, err := os.Stat(filepath.Join(tmp, "raw", "doc_x")); !os.IsNotExist(err) {
+		t.Fatalf("digest must not create a snapshot dir, stat err=%v", err)
+	}
+}

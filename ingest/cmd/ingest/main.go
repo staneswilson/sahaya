@@ -33,6 +33,16 @@ type adminFile struct {
 	Districts []store.AdminDistrict `json:"districts"`
 }
 
+// failures collects the steps of one cycle that did not complete, so the cycle can
+// report an error (and trip the CloudWatch alarm) instead of exiting cleanly.
+type failures []string
+
+func (f *failures) add(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	log.Printf("warn: %s", msg)
+	*f = append(*f, msg)
+}
+
 func runOnce(ctx context.Context) error {
 	if resolved, err := store.LoadSSMSecrets(ctx, store.SSMConfig{}); err != nil {
 		return fmt.Errorf("ssm secret resolution failed: %w", err)
@@ -62,18 +72,43 @@ func runOnce(ctx context.Context) error {
 		}
 	}
 
-	if err := syncLiveFeeds(ctx, fetcher, writer, neo); err != nil {
+	var failed failures
+	if err := syncLiveFeeds(ctx, fetcher, writer, neo, &failed); err != nil {
 		return err
 	}
-	syncManifestDocs(ctx, fetcher, writer, neo, pg)
+	syncManifestDocs(ctx, fetcher, writer, neo, pg, &failed)
 
 	if err := pg.PurgeExpiredMemory(ctx); err != nil {
-		log.Printf("warn: purge expired memory failed: %v", err)
+		failed.add("purge expired memory failed: %v", err)
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("%d ingest step(s) failed: %s", len(failed), strings.Join(failed, "; "))
 	}
 	return nil
 }
 
-func syncLiveFeeds(ctx context.Context, fetcher *fetch.Fetcher, writer store.FeedWriter, neo *store.Neo4jClient) error {
+// writeRawIfChanged stores a timestamped raw snapshot unless its content is identical to the
+// last stored one. It returns false when the content is unchanged.
+func writeRawIfChanged(ctx context.Context, writer store.FeedWriter, name string, fetchedAt time.Time, ext string, body []byte, failed *failures) bool {
+	digest := store.RawDigest(body)
+	last, err := writer.LastRawDigest(ctx, name)
+	if err != nil {
+		log.Printf("warn: read last digest for %s failed (storing anyway): %v", name, err)
+	}
+	if last == digest {
+		return false
+	}
+	if err := writer.WriteRaw(ctx, name, fetchedAt, ext, body); err != nil {
+		failed.add("write raw %s failed: %v", name, err)
+		return true
+	}
+	if err := writer.RecordRawDigest(ctx, name, digest); err != nil {
+		log.Printf("warn: record digest for %s failed: %v", name, err)
+	}
+	return true
+}
+
+func syncLiveFeeds(ctx context.Context, fetcher *fetch.Fetcher, writer store.FeedWriter, neo *store.Neo4jClient, failed *failures) error {
 	feedsPath := envOr("LIVE_FEEDS_CONFIG", "data/live_sources.json")
 	rawCfg, err := os.ReadFile(feedsPath)
 	if os.IsNotExist(err) {
@@ -96,16 +131,16 @@ func syncLiveFeeds(ctx context.Context, fetcher *fetch.Fetcher, writer store.Fee
 		}
 		res, err := fetcher.Get(ctx, cfg.FeedURL)
 		if err != nil {
-			log.Printf("warn: fetch %s failed: %v", cfg.Name, err)
+			failed.add("fetch %s failed: %v", cfg.Name, err)
 			continue
 		}
 		if res.NotModified {
 			log.Printf("not modified: %s", cfg.Name)
 			continue
 		}
-		if err := writer.WriteRaw(ctx, cfg.Name, res.FetchedAt, "json", res.Body); err != nil {
-			log.Printf("warn: write raw %s failed: %v", cfg.Name, err)
-		}
+		// The live cache is rewritten even when the content is unchanged, so its fetched_at
+		// keeps proving freshness; only the duplicate raw archive copy is skipped.
+		writeRawIfChanged(ctx, writer, cfg.Name, res.FetchedAt, "json", res.Body, failed)
 
 		fetchedISO := res.FetchedAt.Format(time.RFC3339)
 		meta := clean.SourceMeta{Name: cfg.SourceName, URL: cfg.SourceURL}
@@ -115,21 +150,21 @@ func syncLiveFeeds(ctx context.Context, fetcher *fetch.Fetcher, writer store.Fee
 			feed, err = clean.ParseAlertsFeed(res.Body, meta, fetchedISO)
 			if err == nil {
 				if neoErr := neo.SyncAlerts(ctx, feed); neoErr != nil {
-					log.Printf("warn: neo4j alerts sync failed: %v", neoErr)
+					failed.add("neo4j alerts sync failed: %v", neoErr)
 				}
 			}
 		case "relief_camps":
 			feed, err = clean.ParseReliefCampsFeed(res.Body, meta, fetchedISO)
 			if err == nil {
 				if neoErr := neo.SyncCamps(ctx, feed); neoErr != nil {
-					log.Printf("warn: neo4j camps sync failed: %v", neoErr)
+					failed.add("neo4j camps sync failed: %v", neoErr)
 				}
 			}
 		case "river_levels":
 			feed, err = clean.ParseRiverLevelsFeed(res.Body, meta, fetchedISO)
 			if err == nil {
 				if neoErr := neo.SyncRiverLevels(ctx, feed); neoErr != nil {
-					log.Printf("warn: neo4j rivers sync failed: %v", neoErr)
+					failed.add("neo4j rivers sync failed: %v", neoErr)
 				}
 			}
 		default:
@@ -137,11 +172,11 @@ func syncLiveFeeds(ctx context.Context, fetcher *fetch.Fetcher, writer store.Fee
 			continue
 		}
 		if err != nil {
-			log.Printf("warn: parse %s failed: %v", cfg.Name, err)
+			failed.add("parse %s failed: %v", cfg.Name, err)
 			continue
 		}
 		if err := writer.WriteLive(ctx, cfg.Name, feed); err != nil {
-			log.Printf("warn: write live %s failed: %v", cfg.Name, err)
+			failed.add("write live %s failed: %v", cfg.Name, err)
 			continue
 		}
 		log.Printf("ok %s (%d records)", cfg.Name, len(feed.Records))
@@ -155,6 +190,7 @@ func syncManifestDocs(
 	writer store.FeedWriter,
 	neo *store.Neo4jClient,
 	pg *store.PostgresIngestor,
+	failed *failures,
 ) {
 	manifestPath := envOr("MANIFEST_PATH", "data/manifest.toml")
 	raw, err := os.ReadFile(manifestPath)
@@ -169,7 +205,7 @@ func syncManifestDocs(
 		}
 		res, err := fetcher.Get(ctx, doc.URL)
 		if err != nil {
-			log.Printf("warn: fetch doc %s failed: %v", doc.ID, err)
+			failed.add("fetch doc %s failed: %v", doc.ID, err)
 			continue
 		}
 		if res.NotModified {
@@ -179,8 +215,10 @@ func syncManifestDocs(
 		if strings.Contains(strings.ToLower(res.ContentType), "pdf") || strings.HasSuffix(strings.ToLower(doc.URL), ".pdf") {
 			ext = "pdf"
 		}
-		if err := writer.WriteRaw(ctx, "doc_"+doc.ID, res.FetchedAt, ext, res.Body); err != nil {
-			log.Printf("warn: write raw doc %s failed: %v", doc.ID, err)
+		// Unchanged since the last stored copy: nothing to archive, re-embed or re-sync.
+		// This persists across Lambda cold starts, so hourly runs stop re-ingesting.
+		if !writeRawIfChanged(ctx, writer, "doc_"+doc.ID, res.FetchedAt, ext, res.Body, failed) {
+			continue
 		}
 		if ext == "pdf" {
 			log.Printf("archived pdf %s (run python -m api.rag.ingest for PDF text extraction)", doc.ID)
@@ -202,14 +240,14 @@ func syncManifestDocs(
 			Hazards:       doc.Hazards,
 		}
 		if err := pg.IngestDocument(ctx, payload); err != nil {
-			log.Printf("warn: postgres ingest %s failed: %v", doc.ID, err)
+			failed.add("postgres ingest %s failed: %v", doc.ID, err)
 			continue
 		}
 		synced = append(synced, payload)
 	}
 	if len(synced) > 0 {
 		if err := neo.SyncDocuments(ctx, synced); err != nil {
-			log.Printf("warn: neo4j SyncDocuments failed: %v", err)
+			failed.add("neo4j SyncDocuments failed: %v", err)
 		}
 	}
 }
@@ -304,7 +342,11 @@ func main() {
 	}
 
 	if err := runOnce(ctx); err != nil {
-		log.Fatalf("ingest cycle failed: %v", err)
+		if *once {
+			log.Fatalf("ingest cycle failed: %v", err)
+		}
+		// In daemon mode a partly failed cycle is logged and retried on the next tick.
+		log.Printf("ingest cycle error: %v", err)
 	}
 	if *once {
 		return

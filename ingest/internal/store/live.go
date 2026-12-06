@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,6 +24,17 @@ import (
 type FeedWriter interface {
 	WriteRaw(ctx context.Context, name string, fetchedAt time.Time, ext string, raw []byte) error
 	WriteLive(ctx context.Context, name string, feed clean.LiveFeed) error
+	// LastRawDigest returns the digest recorded for the newest raw snapshot of name, or "" if none.
+	// It survives Lambda cold starts, unlike the fetcher's in-memory ETag cache.
+	LastRawDigest(ctx context.Context, name string) (string, error)
+	// RecordRawDigest remembers the digest of the snapshot just written.
+	RecordRawDigest(ctx context.Context, name, digest string) error
+}
+
+// RawDigest is the hex SHA-256 of a raw snapshot, used to skip storing identical copies.
+func RawDigest(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
 }
 
 // LocalWriter writes raw snapshots to <rawDir>/<name>/<ts>.<ext> and live JSON atomically to <liveDir>/<name>.json.
@@ -39,6 +51,29 @@ func (w *LocalWriter) WriteRaw(_ context.Context, name string, fetchedAt time.Ti
 	stamp := fetchedAt.UTC().Format("20060102T150405Z")
 	path := filepath.Join(dir, stamp+"."+strings.TrimPrefix(ext, "."))
 	return os.WriteFile(path, raw, 0o644)
+}
+
+func (w *LocalWriter) digestPath(name string) string {
+	return filepath.Join(w.RawDir, ".digests", name+".sha256")
+}
+
+func (w *LocalWriter) LastRawDigest(_ context.Context, name string) (string, error) {
+	b, err := os.ReadFile(w.digestPath(name))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+func (w *LocalWriter) RecordRawDigest(_ context.Context, name, digest string) error {
+	p := w.digestPath(name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(p, []byte(digest), 0o644)
 }
 
 func (w *LocalWriter) WriteLive(_ context.Context, name string, feed clean.LiveFeed) error {
@@ -116,7 +151,42 @@ func (w *S3Writer) WriteLive(ctx context.Context, name string, feed clean.LiveFe
 	return w.putObject(ctx, key, "application/json", data)
 }
 
+func (w *S3Writer) digestKey(name string) string {
+	return "raw/.digests/" + name + ".sha256"
+}
+
+func (w *S3Writer) LastRawDigest(ctx context.Context, name string) (string, error) {
+	key := w.digestKey(name)
+	body, status, err := w.doObject(ctx, http.MethodGet, key, "", nil)
+	if err != nil {
+		return "", err
+	}
+	if status == http.StatusNotFound {
+		return "", nil
+	}
+	if status < 200 || status >= 300 {
+		return "", fmt.Errorf("s3 GetObject %s returned %d", key, status)
+	}
+	return strings.TrimSpace(string(body)), nil
+}
+
+func (w *S3Writer) RecordRawDigest(ctx context.Context, name, digest string) error {
+	return w.putObject(ctx, w.digestKey(name), "text/plain", []byte(digest))
+}
+
 func (w *S3Writer) putObject(ctx context.Context, key, contentType string, payload []byte) error {
+	msg, status, err := w.doObject(ctx, http.MethodPut, key, contentType, payload)
+	if err != nil {
+		return err
+	}
+	if status < 200 || status >= 300 {
+		return fmt.Errorf("s3 PutObject %s returned %d: %s", key, status, string(msg))
+	}
+	return nil
+}
+
+// doObject sends one signed S3 object request and returns at most 1 MiB of the response body.
+func (w *S3Writer) doObject(ctx context.Context, method, key, contentType string, payload []byte) ([]byte, int, error) {
 	client := w.Client
 	if client == nil {
 		client = &http.Client{Timeout: 20 * time.Second}
@@ -131,23 +201,29 @@ func (w *S3Writer) putObject(ctx context.Context, key, contentType string, paylo
 		targetURL = fmt.Sprintf("%s/%s/%s", strings.TrimRight(w.Endpoint, "/"), w.Bucket, strings.TrimPrefix(key, "/"))
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, targetURL, bytes.NewReader(payload))
-	if err != nil {
-		return err
+	var body io.Reader
+	if payload != nil {
+		body = bytes.NewReader(payload)
 	}
-	req.Header.Set("Content-Type", contentType)
+	req, err := http.NewRequestWithContext(ctx, method, targetURL, body)
+	if err != nil {
+		return nil, 0, err
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
 	signS3V4(req, payload, region, w.AccessKey, w.SecretKey, w.Session, time.Now().UTC())
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return fmt.Errorf("s3 PutObject %s returned %d: %s", key, resp.StatusCode, string(msg))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, resp.StatusCode, err
 	}
-	return nil
+	return data, resp.StatusCode, nil
 }
 
 func signS3V4(req *http.Request, payload []byte, region, accessKey, secretKey, sessionToken string, now time.Time) {

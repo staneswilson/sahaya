@@ -168,3 +168,42 @@ func TestPostgresIngestorAndSSMSecrets(t *testing.T) {
 		t.Fatalf("unexpected resolved SSM vars: %v value=%q", resolved, os.Getenv("NEO4J_URI"))
 	}
 }
+
+func TestS3WriterRawDigestRoundTrip(t *testing.T) {
+	stored := map[string][]byte{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256 ") {
+			t.Fatalf("missing SigV4 header on %s", r.Method)
+		}
+		switch r.Method {
+		case http.MethodPut:
+			body, _ := io.ReadAll(r.Body)
+			stored[r.URL.Path] = body
+		case http.MethodGet:
+			body, ok := stored[r.URL.Path]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write(body)
+		}
+	}))
+	defer srv.Close()
+
+	w := &S3Writer{Bucket: "b", Prefix: "live", Region: "ap-south-1", AccessKey: "AK", SecretKey: "SK", Endpoint: srv.URL}
+	ctx := context.Background()
+
+	last, err := w.LastRawDigest(ctx, "doc_x")
+	if err != nil || last != "" {
+		t.Fatalf("missing digest should read as empty, got %q err=%v", last, err)
+	}
+	if err := w.RecordRawDigest(ctx, "doc_x", "abc123"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := stored["/b/raw/.digests/doc_x.sha256"]; !ok {
+		t.Fatalf("digest stored at unexpected key: %v", stored)
+	}
+	if last, err := w.LastRawDigest(ctx, "doc_x"); err != nil || last != "abc123" {
+		t.Fatalf("expected abc123, got %q err=%v", last, err)
+	}
+}
