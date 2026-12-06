@@ -70,6 +70,15 @@ Parameters:
     Default: 10
     MinValue: 1
 
+Rules:
+  BotNeedsPhase2Secrets:
+    RuleCondition: !Equals [!Ref EnableTelegramBot, "true"]
+    Assertions:
+      - Assert: !Equals [!Ref EnablePhase2Secrets, "true"]
+        AssertDescription: >-
+          EnableTelegramBot=true needs EnablePhase2Secrets=true; without bot-secret the API
+          rejects the bot's requests and every message fails.
+
 Conditions:
   UseGemini: !Equals [!Ref LlmProvider, gemini]
   UseNeo4j: !Equals [!Ref EnableNeo4j, "true"]
@@ -174,7 +183,17 @@ Resources:
               - Sid: ReadOwnSecrets
                 Effect: Allow
                 Action: ssm:GetParameters
-                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/*"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/database-url"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/hf-token"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/gemini-api-key"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/groq-api-key"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/neo4j-uri"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/neo4j-user"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/neo4j-password"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/memory-secret"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/bot-secret"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/ingest-secret"
               - Sid: ReadLiveFeedsForDashboard
                 Effect: Allow
                 Action: s3:GetObject
@@ -246,13 +265,28 @@ Resources:
               - Sid: ReadOwnSecrets
                 Effect: Allow
                 Action: ssm:GetParameters
-                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/*"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/neo4j-uri"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/neo4j-user"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/neo4j-password"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/ingest-secret"
               - Sid: WriteRawAndLiveCaches
                 Effect: Allow
                 Action: s3:PutObject
                 Resource:
                   - !Sub "${LiveDataBucket.Arn}/raw/*"
                   - !Sub "${LiveDataBucket.Arn}/live/*"
+              - Sid: ReadLastRawDigests
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${LiveDataBucket.Arn}/raw/.digests/*"
+              - Sid: MissingDigestIs404Not403
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt LiveDataBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix: raw/.digests/*
 
   BotRole:
     Type: AWS::IAM::Role
@@ -282,7 +316,10 @@ Resources:
               - Sid: ReadOwnSecrets
                 Effect: Allow
                 Action: ssm:GetParameters
-                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/*"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/telegram-bot-token"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/telegram-webhook-secret"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/bot-secret"
 
   McpFunction:
     Type: AWS::Lambda::Function
@@ -392,7 +429,9 @@ Resources:
       Role: !GetAtt IngestRole.Arn
       Architectures: [x86_64]
       MemorySize: 256
-      Timeout: 60
+      # Per-host rate limiting alone is ~30 s for the NDMA PDFs, plus downloads and
+      # API embedding calls; unchanged sources are skipped, so most runs are short.
+      Timeout: 600
       LoggingConfig:
         LogGroup: !Ref IngestLogGroup
       Environment:
@@ -403,6 +442,15 @@ Resources:
           SSM_NEO4J_USER: !If [UseNeo4j, !Sub "${SsmPrefix}/neo4j-user", ""]
           SSM_NEO4J_PASSWORD: !If [UseNeo4j, !Sub "${SsmPrefix}/neo4j-password", ""]
           SSM_INGEST_SECRET: !If [UsePhase2Secrets, !Sub "${SsmPrefix}/ingest-secret", ""]
+
+  IngestInvokeConfig:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref IngestFunction
+      Qualifier: $LATEST
+      # A failed cycle is reported by IngestErrorsAlarm and retried by the next hourly
+      # run; automatic async retries would only repeat the same downloads.
+      MaximumRetryAttempts: 0
 
   IngestScheduleRule:
     Type: AWS::Events::Rule
@@ -435,7 +483,9 @@ Resources:
       Role: !GetAtt BotRole.Arn
       Architectures: [x86_64]
       MemorySize: 512
-      Timeout: 30
+      # Longer than the bot's 50 s wait for /ask, so a slow answer is not cut off
+      # mid-reply and re-sent when Telegram retries the webhook.
+      Timeout: 60
       LoggingConfig:
         LogGroup: !Ref BotLogGroup
       Environment:
@@ -481,6 +531,24 @@ Resources:
         - - Endpoint: !Ref AlarmEmail
             Protocol: email
         - !Ref AWS::NoValue
+
+  IngestErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Sahaya ingest cycle reported failed steps (see /aws/lambda/<stack>-ingest)
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref IngestFunction
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlarmTopic
 
   ApiErrorRateAlarm:
     Type: AWS::CloudWatch::Alarm
