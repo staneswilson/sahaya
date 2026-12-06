@@ -78,3 +78,5 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: cfn-lint
         run: uvx cfn-lint infra/cloudformation/*.yaml
+      - name: actionlint
+        run: uvx --from actionlint-py actionlint

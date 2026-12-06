@@ -49,9 +49,20 @@ jobs:
 
   deploy:
     needs: verify
-    if: ${{ vars.ECR_API_REPOSITORY_URI != '' && secrets.AWS_PUSH_ROLE_ARN != '' }}
+    # The secrets context is not allowed in a job-level if (GitHub rejects the whole file),
+    # so the job is gated on the repository variable and the role secret is checked below.
+    if: ${{ vars.ECR_API_REPOSITORY_URI != '' }}
     runs-on: ubuntu-latest
     steps:
+      - name: Check deploy role secret
+        env:
+          PUSH_ROLE: ${{ secrets.AWS_PUSH_ROLE_ARN }}
+        run: |
+          if [ -z "$PUSH_ROLE" ]; then
+            echo "::error::Set the AWS_PUSH_ROLE_ARN secret (GitHubPushRoleArn output of the ecr stack)."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - uses: aws-actions/configure-aws-credentials@v4
