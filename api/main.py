@@ -393,7 +393,19 @@ def create_app(service_factory: ServiceFactory = default_service) -> FastAPI:
         if pool is None or embedder is None:
             raise HTTPException(503, "Database/embedder pool unavailable.")
 
+        import hashlib
         from datetime import datetime
+
+        content_sha256 = hashlib.sha256(body.text.encode("utf-8")).hexdigest()
+        async with pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT 1 FROM chunks WHERE doc_id = %s AND superseded_at IS NULL "
+                "AND content_sha256 = %s LIMIT 1",
+                (body.doc_id, content_sha256),
+            )
+            if await cur.fetchone() is not None:
+                # Identical text is already live: no new chunks, no embedding cost.
+                return {"doc_id": body.doc_id, "chunks": 0, "unchanged": True}
 
         from api.rag.chunking import chunk_sections, default_token_counter
         from api.rag.extract import Section
@@ -401,7 +413,7 @@ def create_app(service_factory: ServiceFactory = default_service) -> FastAPI:
 
         count_tokens = default_token_counter()
         chunks = chunk_sections(
-            [Section(heading=body.section, text=body.text)], count_tokens=count_tokens
+            [Section(title=body.section, text=body.text)], count_tokens=count_tokens
         )
         retrieved_dt = datetime.fromisoformat(body.retrieved_at) if body.retrieved_at else None
         records = [
@@ -436,8 +448,8 @@ def create_app(service_factory: ServiceFactory = default_service) -> FastAPI:
                     """
                         INSERT INTO chunks (doc_id, chunk_index, text, embedding, lang, source_url,
                                             title, section, publisher, published_date, retrieved_at,
-                                            hazards)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                            hazards, content_sha256)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         """,
                     [
                         (
@@ -453,6 +465,7 @@ def create_app(service_factory: ServiceFactory = default_service) -> FastAPI:
                             r.published_date,
                             r.retrieved_at,
                             r.hazards,
+                            content_sha256,
                         )
                         for r, e in zip(records, vectors, strict=True)
                     ],

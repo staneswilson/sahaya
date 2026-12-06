@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS chunks (
 
 -- Allow historical superseded rows while keeping active (doc_id, chunk_index) unique.
 ALTER TABLE chunks ADD COLUMN IF NOT EXISTS superseded_at TIMESTAMPTZ;
+-- SHA-256 of the whole source text, so an unchanged re-fetch is not re-embedded.
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS content_sha256 TEXT;
 ALTER TABLE chunks DROP CONSTRAINT IF EXISTS chunks_doc_id_chunk_index_key;
 
 CREATE UNIQUE INDEX IF NOT EXISTS chunks_active_uidx
