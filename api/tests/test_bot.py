@@ -71,3 +71,16 @@ def test_webhook_app_health_and_secret_guard() -> None:
         )
         assert ok.status_code == 200 and ok.json() == {"ok": True}
     assert len(fake.updates) == 1
+
+
+def test_webhook_rejects_everything_when_no_secret_is_configured(monkeypatch) -> None:
+    monkeypatch.delenv("TELEGRAM_WEBHOOK_SECRET", raising=False)
+    fake = _FakePTBApp()
+    with TestClient(create_webhook_app(webhook_secret=None, ptb_app=fake)) as client:
+        response = client.post(
+            "/webhook",
+            json={"update_id": 1},
+            headers={"X-Telegram-Bot-Api-Secret-Token": "anything"},
+        )
+    assert response.status_code == 503
+    assert fake.updates == []

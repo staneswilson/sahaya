@@ -47,7 +47,9 @@ class SahayaApiClient:
             r = await self._http.post(f"{self._base_url}/ask", json=payload, headers=self._headers)
             r.raise_for_status()
             return r.json()
-        async with httpx.AsyncClient(timeout=35.0) as client:
+        # Below the bot Lambda's 60 s timeout, so a slow answer fails cleanly instead of
+        # being cut off and re-delivered by Telegram's webhook retry.
+        async with httpx.AsyncClient(timeout=50.0) as client:
             r = await client.post(f"{self._base_url}/ask", json=payload, headers=self._headers)
             r.raise_for_status()
             return r.json()

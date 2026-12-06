@@ -54,9 +54,11 @@ def create_webhook_app(
         x_telegram_bot_api_secret_token: str | None = Header(default=None),
     ) -> dict[str, bool]:
         expected = request.app.state.webhook_secret
-        if expected and (
-            not x_telegram_bot_api_secret_token
-            or not hmac.compare_digest(x_telegram_bot_api_secret_token, expected)
+        if not expected:
+            # Fail closed: without a secret anyone who finds the URL could post fake updates.
+            raise HTTPException(503, "Webhook secret is not configured.")
+        if not x_telegram_bot_api_secret_token or not hmac.compare_digest(
+            x_telegram_bot_api_secret_token, expected
         ):
             raise HTTPException(403, "Invalid Telegram webhook secret.")
         data = await request.json()
