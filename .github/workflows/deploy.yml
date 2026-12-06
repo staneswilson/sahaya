@@ -14,14 +14,6 @@ concurrency:
   group: deploy
   cancel-in-progress: false
 
-env:
-  AWS_REGION: ${{ vars.AWS_REGION }}
-  APP_STACK: ${{ vars.APP_STACK_NAME || 'sahaya-app' }}
-  API_REPO: ${{ vars.ECR_API_REPOSITORY_URI }}
-  MCP_REPO: ${{ vars.ECR_MCP_REPOSITORY_URI }}
-  INGEST_REPO: ${{ vars.ECR_INGEST_REPOSITORY_URI }}
-  BOT_REPO: ${{ vars.ECR_BOT_REPOSITORY_URI }}
-
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -53,6 +45,15 @@ jobs:
     # so the job is gated on the repository variable and the role secret is checked below.
     if: ${{ vars.ECR_API_REPOSITORY_URI != '' }}
     runs-on: ubuntu-latest
+    # Scoped to this job: an empty workflow-wide AWS_REGION made cfn-lint in verify
+    # fail with "Regions [''] are unsupported" before the variable was configured.
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      APP_STACK: ${{ vars.APP_STACK_NAME || 'sahaya-app' }}
+      API_REPO: ${{ vars.ECR_API_REPOSITORY_URI }}
+      MCP_REPO: ${{ vars.ECR_MCP_REPOSITORY_URI }}
+      INGEST_REPO: ${{ vars.ECR_INGEST_REPOSITORY_URI }}
+      BOT_REPO: ${{ vars.ECR_BOT_REPOSITORY_URI }}
     steps:
       - name: Check deploy role secret
         env:
