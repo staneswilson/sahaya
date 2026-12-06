@@ -11,7 +11,7 @@ when live data was fetched, and says "I don't know" instead of guessing.
 - **Live demo:** _add the ApiUrl / web URL after deploying (see [infra/README.md](infra/README.md))_
 - **Demo GIF:** _record one with the MCP server connected to a desktop assistant ([mcp_servers/README.md](mcp_servers/README.md))_
 
-Status: **phase 1** (core agent, MCP server, AWS deploy) of a four-phase plan.
+Status: **phase 2** (multi-agent pipeline, A2A, verifier, opt-in memory, GraphRAG, Go ingestion, GraphQL dashboard, Telegram bot) of a four-phase plan.
 
 ## What it does
 
@@ -72,12 +72,14 @@ runs when `TEST_DATABASE_URL` points at a Postgres with pgvector (CI provides on
 ## Repository
 
 ```
-api/            FastAPI app: agents/, rag/, llm/, tools/, db/ (speech, memory, graphql later)
+api/            FastAPI gateway (/ask, /graphql, /memory), 5 agents, A2A, RAG, GraphRAG, memory
 mcp_servers/    sahaya-live MCP server: alerts/, camps/, cyclone_model/
-data/           manifest.toml (documents to ingest); raw/ and live/ stay local
+ingest/         Go 1.22 scheduled fetchers, cleaners, S3/Neo4j/Postgres supersede loaders
+bot/            Telegram bot (text in phase 2, voice notes in phase 3)
+data/           manifest.toml, live_sources.json, kerala_admin.json; raw/ and live/ stay local
 eval/           60-question test set (30 en, 30 ml), retrieval and Malayalam-strategy scripts
-web/            Next.js page
-infra/          CloudFormation (ECR, Lambda function URLs, S3, alarms) and the runbook
+web/            Next.js chat UI + /dashboard (volunteer GraphQL dashboard)
+infra/          CloudFormation (ECR, Lambda function URLs, EventBridge ingest, S3, alarms)
 docs/           sources.md (terms of use), safety.md (rules and where they are enforced)
 ```
 
