@@ -1,0 +1,101 @@
+# Render Blueprint for Sahaya (free tier). Render dashboard -> New -> Blueprint ->
+# pick this repository. Values marked `sync: false` are asked for once when the
+# Blueprint is created; they are stored by Render, never in this file.
+# Full walkthrough: docs/deploy-render.md
+#
+# Free web services sleep after ~15 minutes without traffic; the first request
+# after that takes up to a minute. Hourly ingestion runs on GitHub Actions
+# (.github/workflows/ingest.yml), because Render's cron jobs are not free.
+
+services:
+  - type: web
+    name: sahaya-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PORT                 # the port uvicorn listens on in api/Dockerfile
+        value: "8000"
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: EMBEDDING_PROVIDER   # BGE-M3 through the HF Inference API; no model in the image
+        value: hf_api
+      - key: LIVE_DATA_BACKEND    # live caches in Postgres (written by the ingest workflow)
+        value: postgres
+      - key: DATABASE_URL         # Neon / Supabase connection string with sslmode=require
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: HF_TOKEN
+        sync: false
+      - key: MCP_SERVER_URL       # https://<sahaya-mcp host>/mcp, from the sahaya-mcp page
+        sync: false
+      - key: CORS_ORIGINS         # JSON list, e.g. ["https://sahaya-web.onrender.com"]
+        sync: false
+      - key: MEMORY_SECRET
+        generateValue: true
+      - key: BOT_SECRET
+        generateValue: true
+      - key: INGEST_SECRET        # copy into the GitHub secret INGEST_SECRET
+        generateValue: true
+
+  - type: web
+    name: sahaya-mcp
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./mcp_servers/Dockerfile
+    dockerContext: .
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "8001"
+      - key: MCP_PORT
+        value: "8001"
+      - key: LIVE_DATA_BACKEND
+        value: postgres
+      - key: DATABASE_URL         # same value as sahaya-api
+        sync: false
+
+  - type: web
+    name: sahaya-web
+    runtime: static
+    buildCommand: cd web && npm ci && npm run build
+    staticPublishPath: ./web/out
+    autoDeploy: true
+    envVars:
+      - key: NEXT_PUBLIC_API_URL  # https://<sahaya-api host>, no trailing slash
+        sync: false
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+
+  # Telegram bot (optional). Uncomment once you have a BotFather token, then
+  # register the webhook as described in docs/deploy-render.md.
+  #
+  # - type: web
+  #   name: sahaya-bot
+  #   runtime: docker
+  #   plan: free
+  #   region: singapore
+  #   dockerfilePath: ./bot/Dockerfile
+  #   dockerContext: .
+  #   dockerCommand: uvicorn bot.webhook:app --host 0.0.0.0 --port 8004
+  #   healthCheckPath: /health
+  #   envVars:
+  #     - key: PORT
+  #       value: "8004"
+  #     - key: TELEGRAM_BOT_TOKEN
+  #       sync: false
+  #     - key: TELEGRAM_WEBHOOK_SECRET
+  #       generateValue: true
+  #     - key: SAHAYA_API_URL
+  #       sync: false
+  #     - key: BOT_SECRET
+  #       fromService:
+  #         type: web
+  #         name: sahaya-api
+  #         envVarKey: BOT_SECRET

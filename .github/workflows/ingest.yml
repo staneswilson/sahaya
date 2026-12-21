@@ -1,0 +1,46 @@
+name: ingest
+
+# Hourly ingestion of official sources into the deployed API's Postgres store.
+# Runs here because cron jobs are not on Render's free tier; public repositories get
+# Actions minutes for free. Unchanged sources are skipped, so most runs are short.
+on:
+  schedule:
+    - cron: "17 * * * *"   # off the hour, when GitHub's scheduler is less busy
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ingest
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    # Skipped until the deployment exists: set the SAHAYA_API_URL repository variable.
+    if: ${{ vars.SAHAYA_API_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Build
+        run: go -C ingest build -o ../sahaya-ingest ./cmd/ingest
+      - name: Run one cycle
+        env:
+          LIVE_DATA_BACKEND: postgres
+          SAHAYA_API_URL: ${{ vars.SAHAYA_API_URL }}
+          INGEST_SECRET: ${{ secrets.INGEST_SECRET }}
+          NEO4J_URI: ${{ secrets.NEO4J_URI }}
+          NEO4J_USER: ${{ secrets.NEO4J_USER }}
+          NEO4J_PASSWORD: ${{ secrets.NEO4J_PASSWORD }}
+        run: |
+          if [ -z "$INGEST_SECRET" ]; then
+            echo "::error::Set the INGEST_SECRET secret (copy it from sahaya-api's environment on Render)."
+            exit 1
+          fi
+          # Wake the free-tier API before the first write.
+          curl -fsS --retry 6 --retry-delay 10 --retry-all-errors "${SAHAYA_API_URL%/}/health" > /dev/null
+          ./sahaya-ingest -once
