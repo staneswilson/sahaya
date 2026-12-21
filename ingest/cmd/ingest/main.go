@@ -253,6 +253,13 @@ func syncManifestDocs(
 }
 
 func buildWriter() store.FeedWriter {
+	// LIVE_DATA_BACKEND=postgres: store through the API into Postgres (Render, CI runs).
+	if os.Getenv("LIVE_DATA_BACKEND") == "postgres" {
+		if apiURL, secret := os.Getenv("SAHAYA_API_URL"), os.Getenv("INGEST_SECRET"); apiURL != "" && secret != "" {
+			return &store.APIWriter{BaseURL: apiURL, Secret: secret}
+		}
+		log.Printf("warn: LIVE_DATA_BACKEND=postgres needs SAHAYA_API_URL and INGEST_SECRET; writing local files")
+	}
 	if s3URI := os.Getenv("LIVE_DATA_S3_URI"); s3URI != "" {
 		bucket, prefix, err := store.ParseS3URI(s3URI)
 		if err == nil {
