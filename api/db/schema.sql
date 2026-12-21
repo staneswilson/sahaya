@@ -88,3 +88,28 @@ CREATE TABLE IF NOT EXISTS query_logs (
 
 CREATE INDEX IF NOT EXISTS query_logs_created_at_idx
     ON query_logs (created_at DESC);
+
+-- Live-data caches in Postgres (LIVE_DATA_BACKEND=postgres, used on Render where
+-- services share no disk or bucket). One current row per feed, same JSON shape as
+-- data/live/<name>.json; the Go ingester writes through /internal/live/<name>.
+CREATE TABLE IF NOT EXISTS live_feeds (
+    name        TEXT        PRIMARY KEY,
+    payload     JSONB       NOT NULL,
+    fetched_at  TIMESTAMPTZ NOT NULL,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Timestamped raw copies of every fetched source, never deleted. Identical bytes
+-- are stored once (the ingester checks the last digest before uploading).
+CREATE TABLE IF NOT EXISTS raw_snapshots (
+    id          BIGSERIAL   PRIMARY KEY,
+    name        TEXT        NOT NULL,
+    fetched_at  TIMESTAMPTZ NOT NULL,
+    ext         TEXT        NOT NULL,
+    sha256      TEXT        NOT NULL,
+    content     BYTEA       NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS raw_snapshots_name_fetched_idx
+    ON raw_snapshots (name, fetched_at DESC);

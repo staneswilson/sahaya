@@ -60,7 +60,9 @@ class LiveCache:
 
     @classmethod
     def from_env(cls) -> "LiveCache":
-        """LIVE_DATA_S3_URI=s3://bucket/prefix in AWS; LIVE_DATA_DIR locally."""
+        """LIVE_DATA_BACKEND=postgres (Render), LIVE_DATA_S3_URI (AWS), else LIVE_DATA_DIR."""
+        if os.environ.get("LIVE_DATA_BACKEND") == "postgres":
+            return PostgresLiveCache(os.environ["DATABASE_URL"])
         s3_uri = os.environ.get("LIVE_DATA_S3_URI")
         if s3_uri:
             return S3LiveCache(s3_uri)
@@ -116,6 +118,23 @@ class S3LiveCache(LiveCache):
         except self.client.exceptions.NoSuchKey:
             return None
         return obj["Body"].read().decode("utf-8")
+
+
+class PostgresLiveCache(LiveCache):
+    """Reads the current row of the live_feeds table (written via the API by the ingester)."""
+
+    def __init__(self, database_url: str, now: Callable[[], datetime] | None = None) -> None:
+        super().__init__(Path("."), now)
+        self.database_url = database_url
+
+    def _read(self, name: str) -> str | None:
+        import psycopg
+
+        with psycopg.connect(self.database_url, connect_timeout=10) as conn:
+            row = conn.execute(
+                "SELECT payload::text FROM live_feeds WHERE name = %s", (name,)
+            ).fetchone()
+        return row[0] if row else None
 
 
 def unavailable(what: str, official_url: str) -> dict[str, Any]:

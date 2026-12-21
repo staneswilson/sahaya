@@ -246,10 +246,20 @@ class PgTelemetry:
         *,
         live_dir: Path | None = None,
         live_s3_uri: str | None = None,
+        live_backend: str | None = None,
     ) -> None:
         self._pool = pool
         self._live_dir = live_dir
         self._live_s3_uri = live_s3_uri
+        self._live_backend = live_backend
+
+    async def _feed(self, name: str) -> dict[str, Any] | None:
+        if self._live_backend == "postgres":
+            async with self._pool.connection() as conn:
+                cur = await conn.execute("SELECT payload FROM live_feeds WHERE name = %s", (name,))
+                row = await cur.fetchone()
+            return row[0] if row else None
+        return _read_live_feed_json(name, live_dir=self._live_dir, s3_uri=self._live_s3_uri)
 
     async def log(
         self,
@@ -316,20 +326,14 @@ class PgTelemetry:
             ]
 
     async def current_alerts(self, district: str | None = None) -> list[DistrictAlertRow]:
-        raw = _read_live_feed_json("alerts", live_dir=self._live_dir, s3_uri=self._live_s3_uri)
+        raw = await self._feed("alerts")
         rows, _, _ = parse_alerts_payload(raw, district=district)
         return rows
 
     async def feed_health(self) -> FeedHealthRow:
-        alerts_raw = _read_live_feed_json(
-            "alerts", live_dir=self._live_dir, s3_uri=self._live_s3_uri
-        )
-        rivers_raw = _read_live_feed_json(
-            "river_levels", live_dir=self._live_dir, s3_uri=self._live_s3_uri
-        )
-        camps_raw = _read_live_feed_json(
-            "relief_camps", live_dir=self._live_dir, s3_uri=self._live_s3_uri
-        )
+        alerts_raw = await self._feed("alerts")
+        rivers_raw = await self._feed("river_levels")
+        camps_raw = await self._feed("relief_camps")
         a_ok, a_at, a_stale = _feed_freshness(alerts_raw)
         r_ok, r_at, r_stale = _feed_freshness(rivers_raw)
         c_ok, c_at, c_stale = _feed_freshness(camps_raw)

@@ -97,6 +97,14 @@ class SessionResponse(BaseModel):
     user_token: str
 
 
+class LiveFeedIn(BaseModel):
+    """A live cache in the shape the MCP tools read (mcp_servers/common/cache.py)."""
+
+    source: dict[str, str]
+    fetched_at: str
+    records: list[dict[str, Any]]
+
+
 class IngestDocumentRequest(BaseModel):
     doc_id: str = Field(min_length=1, max_length=120)
     title: str = Field(min_length=1, max_length=300)
@@ -211,6 +219,7 @@ async def default_service() -> AsyncIterator[SahayaPipeline]:
             pool,
             live_dir=Path(settings.live_data_dir),
             live_s3_uri=settings.live_data_s3_uri,
+            live_backend=settings.live_data_backend,
         )
         pipeline = SahayaPipeline(
             retriever,
@@ -471,6 +480,100 @@ def create_app(service_factory: ServiceFactory = default_service) -> FastAPI:
                     ],
                 )
         return {"doc_id": body.doc_id, "chunks": len(records), "superseded_previous": True}
+
+    def _require_ingest_secret(given: str | None) -> None:
+        settings = get_settings()
+        expected = settings.ingest_secret.get_secret_value() if settings.ingest_secret else None
+        if not expected or not given or not hmac.compare_digest(given, expected):
+            raise HTTPException(403, "Invalid ingest secret.")
+
+    def _ingest_pool(request: Request):
+        pool = getattr(request.app.state.service, "_db_pool", None)
+        if pool is None:
+            raise HTTPException(503, "Database pool unavailable.")
+        return pool
+
+    @app.put("/internal/live/{name}")
+    async def internal_put_live_feed(
+        name: Literal["alerts", "river_levels", "relief_camps"],
+        feed: LiveFeedIn,
+        request: Request,
+        x_sahaya_ingest_secret: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        """Store the current live cache for one feed (LIVE_DATA_BACKEND=postgres)."""
+        _require_ingest_secret(x_sahaya_ingest_secret)
+        from datetime import datetime
+
+        from psycopg.types.json import Jsonb
+
+        fetched_at = datetime.fromisoformat(feed.fetched_at)
+        if fetched_at.tzinfo is None:
+            raise HTTPException(422, "fetched_at must include a timezone.")
+        async with _ingest_pool(request).connection() as conn:
+            await conn.execute(
+                """
+                INSERT INTO live_feeds (name, payload, fetched_at, updated_at)
+                VALUES (%s, %s, %s, now())
+                ON CONFLICT (name) DO UPDATE
+                    SET payload = EXCLUDED.payload,
+                        fetched_at = EXCLUDED.fetched_at,
+                        updated_at = now()
+                """,
+                (name, Jsonb(feed.model_dump()), fetched_at),
+            )
+        return {"name": name, "records": len(feed.records)}
+
+    @app.get("/internal/raw/{name}/digest")
+    async def internal_raw_digest(
+        name: str,
+        request: Request,
+        x_sahaya_ingest_secret: str | None = Header(default=None),
+    ) -> dict[str, str]:
+        """SHA-256 of the newest raw snapshot of a source, or "" if there is none."""
+        _require_ingest_secret(x_sahaya_ingest_secret)
+        async with _ingest_pool(request).connection() as conn:
+            cur = await conn.execute(
+                "SELECT sha256 FROM raw_snapshots WHERE name = %s "
+                "ORDER BY fetched_at DESC, id DESC LIMIT 1",
+                (name,),
+            )
+            row = await cur.fetchone()
+        return {"digest": row[0] if row else ""}
+
+    @app.post("/internal/raw/{name}")
+    async def internal_put_raw_snapshot(
+        name: str,
+        fetched_at: str,
+        ext: str,
+        request: Request,
+        x_sahaya_ingest_secret: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        """Archive the raw bytes of one fetch (request body), keyed by source and time."""
+        _require_ingest_secret(x_sahaya_ingest_secret)
+        import hashlib
+        import re
+        from datetime import datetime
+
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,120}", name) or not re.fullmatch(
+            r"[a-z0-9]{1,10}", ext
+        ):
+            raise HTTPException(422, "Invalid name or ext.")
+        stamp = datetime.fromisoformat(fetched_at)
+        if stamp.tzinfo is None:
+            raise HTTPException(422, "fetched_at must include a timezone.")
+        content = await request.body()
+        if not content:
+            raise HTTPException(422, "Empty snapshot.")
+        if len(content) > 50 * 1024 * 1024:
+            raise HTTPException(413, "Snapshot larger than 50 MB.")
+        digest = hashlib.sha256(content).hexdigest()
+        async with _ingest_pool(request).connection() as conn:
+            await conn.execute(
+                "INSERT INTO raw_snapshots (name, fetched_at, ext, sha256, content) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (name, stamp, ext, digest, content),
+            )
+        return {"name": name, "sha256": digest, "bytes": len(content)}
 
     @app.post("/internal/maintenance/purge-memory")
     async def internal_purge_memory(

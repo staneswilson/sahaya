@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     # Live data cache location (shared with dashboard GraphQL alerts view)
     live_data_dir: str = "data/live"
     live_data_s3_uri: str | None = None
+    # Where live caches live: files (data/live), s3 (LIVE_DATA_S3_URI) or postgres
+    # (live_feeds table; the Render deployment). Defaults to s3 when a URI is set.
+    live_data_backend: Literal["files", "s3", "postgres"] | None = None
 
     # How Malayalam answers are produced: "direct" asks the LLM to write Malayalam;
     # "translate" generates English and translates it with IndicTrans2.
