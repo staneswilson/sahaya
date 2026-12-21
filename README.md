@@ -8,7 +8,7 @@ when live data was fetched, and says "I don't know" instead of guessing.
 > Not an official warning system. Follow instructions from KSDMA, district
 > authorities and emergency services. In an emergency call **112**.
 
-- **Live demo:** _add the ApiUrl / web URL after deploying (see [infra/README.md](infra/README.md))_
+- **Live demo:** _add the Render URLs after deploying (see [docs/deploy-render.md](docs/deploy-render.md))_
 - **Demo GIF:** _record one with the MCP server connected to a desktop assistant ([mcp_servers/README.md](mcp_servers/README.md))_
 
 Status: **phase 2** (multi-agent pipeline, A2A, verifier, opt-in memory, GraphRAG, Go ingestion, GraphQL dashboard, Telegram bot) of a four-phase plan.
@@ -79,7 +79,8 @@ bot/            Telegram bot (text in phase 2, voice notes in phase 3)
 data/           manifest.toml, live_sources.json, kerala_admin.json; raw/ and live/ stay local
 eval/           60-question test set (30 en, 30 ml), retrieval and Malayalam-strategy scripts
 web/            Next.js chat UI + /dashboard (volunteer GraphQL dashboard)
-infra/          CloudFormation (ECR, Lambda function URLs, EventBridge ingest, S3, alarms)
+render.yaml     Render Blueprint: api, mcp, web (the deployment in use)
+infra/          AWS CloudFormation, kept for reference and switched off
 docs/           sources.md (terms of use), safety.md (rules and where they are enforced)
 ```
 
@@ -108,7 +109,7 @@ Update this table every week with measured numbers only.
 - Romanised Malayalam ("vellam kayari") is detected as English.
 - The Malayalam test questions, refusal and disclaimer text were drafted by
   the author and still need review by a native speaker.
-- Lambda cold starts add a few seconds to the first request after idle.
+- Render's free services sleep when idle; the first request after that can take up to a minute.
 
 ## Sources
 

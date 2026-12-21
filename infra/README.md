@@ -1,4 +1,8 @@
-# Deploying Sahaya to AWS
+# Deploying Sahaya to AWS (not in use)
+
+> Sahaya now deploys to Render; see [docs/deploy-render.md](../docs/deploy-render.md).
+> These templates are kept for reference, and the AWS deploy workflow only runs
+> when started by hand.
 
 Target cost: under ₹1,500 (about $18) a month, mostly free tier.
 
