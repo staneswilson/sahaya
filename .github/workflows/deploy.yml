@@ -1,9 +1,9 @@
 name: deploy
 
-# Deploys automatically on merge to main after verification passes (or manually via workflow_dispatch).
+# AWS deploy (kept for reference). Sahaya now deploys to Render from render.yaml.
 on:
-  push:
-    branches: [main]
+  # AWS deployment is switched off; the project deploys to Render (render.yaml).
+  # Run it by hand only if you go back to AWS (see infra/README.md).
   workflow_dispatch:
 
 permissions:
